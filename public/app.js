@@ -35,7 +35,12 @@
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, opts);
+    const online = state.settings && state.settings.info.hosted;
+    const expired = 'Your Google sign-in has probably expired, or you are offline. Keep this tab open, open the Studio in a new tab to sign in, then try again here.';
+    let res;
+    try { res = await fetch(url, { ...opts, headers: { ...opts.headers, 'X-Requested-With': 'XMLHttpRequest' } }); } // makes Google sign-in answer 401, not a redirect
+    catch (e) { throw online ? new Error(expired) : e; }
+    if (online && res.status === 401) throw new Error(expired);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { data, status: res.status });
     return data;
@@ -1375,11 +1380,12 @@
     const dl = el('dl', 'st-about');
     const add = (k, v) => { dl.appendChild(el('dt', null, esc(k))); dl.appendChild(el('dd', null, `<code>${esc(v)}</code>`)); };
     add('Studio', `v${i.version} on Node ${i.node}`);
-    add('Address', `http://localhost:${i.port}${i.host !== '127.0.0.1' ? ` (bound to ${i.host})` : ''}`);
+    add('Address', i.hosted ? location.origin : `http://localhost:${i.port}${i.host !== '127.0.0.1' ? ` (bound to ${i.host})` : ''}`);
     add('Site folder', i.repo + (i.repoExists ? '' : '  (not found; run npm run setup)'));
     add('Site source', i.siteRemote);
     add('Settings file', i.configFile);
     g4.appendChild(dl);
+    if (i.hosted) { add('Signed in as', i.hosted.user); return; }
     const quit = el('button', 'btn btn-danger', 'Quit the Studio'); quit.type = 'button';
     quit.addEventListener('click', quitStudio);
     g4.appendChild(quit);
@@ -1476,6 +1482,7 @@
     try {
       state.schema = await api('/api/schema');
       await loadSettings();
+      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; $('#site-chip').hidden = true; }
       if (!state.schema.repoExists) {
         const b = $('#banner'); b.hidden = false;
         b.innerHTML = `The Jekyll repo wasn't found at <code>${esc(state.schema.repo)}</code>. Set <code>JEKYLL_REPO</code> or copy <code>config.example.json</code> to <code>config.json</code>, then restart.`;

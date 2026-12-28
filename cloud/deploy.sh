@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Put Wonderland Studio on Google Cloud Run, behind Google sign-in. Safe to run again (that updates it).
+#   bash cloud/deploy.sh PROJECT_ID [--new-token]
+# Optional environment: REGION, ALLOWED_EMAILS (comma-separated), GIT_NAME, GIT_EMAIL
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROJECT="" NEW_TOKEN=""
+for a in "$@"; do
+  case "$a" in
+    --new-token) NEW_TOKEN=1 ;;
+    -*) echo "Unknown option: $a" >&2; exit 1 ;;
+    *) PROJECT="$a" ;;
+  esac
+done
+PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
+[ -n "$PROJECT" ] || { echo "Usage: bash cloud/deploy.sh PROJECT_ID" >&2; exit 1; }
+
+REGION="${REGION:-us-central1}"   # one of the regions with free bucket storage
+SERVICE=wonderland-studio
+SECRET=studio-github-token
+BUCKET="$PROJECT-$SERVICE"
+SA="$SERVICE@$PROJECT.iam.gserviceaccount.com"
+export CLOUDSDK_CORE_PROJECT="$PROJECT" CLOUDSDK_CORE_DISABLE_PROMPTS=1
+say() { printf '\n♠ %s\n' "$*"; }
+retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; sleep $((n * 4)); done; return 1; }  # new accounts take a moment to exist
+
+NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
+ME="$(gcloud config get-value account 2>/dev/null)"
+ALLOWED_EMAILS="${ALLOWED_EMAILS:-$ME}"
+[ -n "$ALLOWED_EMAILS" ] || { echo "Sign in first: gcloud auth login" >&2; exit 1; }
+if [ -z "${GIT_NAME:-}" ]; then read -rp "Name to put on your commits: " GIT_NAME; fi
+if [ -z "${GIT_EMAIL:-}" ]; then read -rp "Email to put on your commits (public on GitHub) [$ME]: " GIT_EMAIL; GIT_EMAIL="${GIT_EMAIL:-$ME}"; fi
+case "$GIT_NAME$GIT_EMAIL$ALLOWED_EMAILS" in *'|'*) echo "Names and emails cannot contain |" >&2; exit 1 ;; esac
+
+say "Turning on the Google services it needs"
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+  secretmanager.googleapis.com storage.googleapis.com iap.googleapis.com
+
+say "Private storage for your drafts"
+if ! gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
+  gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+fi
+LIFECYCLE="$(mktemp)"; CLEANUP="$(mktemp)"; trap 'rm -f "$LIFECYCLE" "$CLEANUP"' EXIT
+echo '{"rule":[{"action":{"type":"Delete"},"condition":{"numNewerVersions":20}}]}' > "$LIFECYCLE"
+gcloud storage buckets update "gs://$BUCKET" --versioning --lifecycle-file="$LIFECYCLE"
+
+say "An account for the Studio that can reach only its own storage and token"
+gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 || gcloud iam service-accounts create "$SERVICE" --display-name="Wonderland Studio"
+retry gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectUser >/dev/null
+
+gcloud secrets describe "$SECRET" >/dev/null 2>&1 || gcloud secrets create "$SECRET" --replication-policy=automatic
+if [ -n "$NEW_TOKEN" ] || ! gcloud secrets versions describe latest --secret="$SECRET" >/dev/null 2>&1; then
+  read -rsp "Paste the GitHub token (it will not show): " TOKEN; echo
+  [ -n "$TOKEN" ] || { echo "No token given." >&2; exit 1; }
+  printf %s "$TOKEN" | gcloud secrets versions add "$SECRET" --data-file=-
+  unset TOKEN
+fi
+retry gcloud secrets add-iam-policy-binding "$SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null
+
+# New projects do not let Cloud Run build from source until its build account has this role.
+retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$NUMBER-compute@developer.gserviceaccount.com" \
+  --role=roles/run.builder --condition=None >/dev/null
+
+# Google's ready-made sign-in only covers people in the project's own organization.
+if gcloud projects get-ancestors "$PROJECT" --format='value(type)' | grep -qx organization; then ORG=1; IAP=(--iap); else ORG=""; IAP=(); fi
+
+say "Building and starting the Studio (a few minutes the first time)"
+gcloud run deploy "$SERVICE" --source=. --region="$REGION" --no-allow-unauthenticated ${IAP[@]+"${IAP[@]}"} \
+  --service-account="$SA" --execution-environment=gen2 --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=180 \
+  --clear-volumes --clear-volume-mounts \
+  --add-volume="name=state,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" --add-volume-mount="volume=state,mount-path=/state" \
+  --set-secrets="GITHUB_TOKEN=$SECRET:latest" \
+  --set-env-vars="^|^STUDIO_HOSTED=1|STUDIO_STATE_DIR=/state|STUDIO_CONFIG=/state/config.json|STUDIO_TEMPLATES=/state/templates.json|JEKYLL_REPO=/tmp/site|STUDIO_IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE|STUDIO_ALLOWED_EMAILS=$ALLOWED_EMAILS|GIT_AUTHOR_NAME=$GIT_NAME|GIT_AUTHOR_EMAIL=$GIT_EMAIL|GIT_COMMITTER_NAME=$GIT_NAME|GIT_COMMITTER_EMAIL=$GIT_EMAIL"
+
+say "Letting you in"
+gcloud beta services identity create --service=iap.googleapis.com >/dev/null
+retry gcloud run services add-iam-policy-binding "$SERVICE" --region="$REGION" \
+  --member="serviceAccount:service-$NUMBER@gcp-sa-iap.iam.gserviceaccount.com" --role=roles/run.invoker >/dev/null
+if [ -n "$ORG" ]; then
+  for e in ${ALLOWED_EMAILS//,/ }; do
+    gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
+      --member="user:$e" --role=roles/iap.httpsResourceAccessor >/dev/null
+  done
+fi
+
+echo '[{"name":"keep","action":{"type":"Keep"},"mostRecentVersions":{"keepCount":2}},{"name":"old","action":{"type":"Delete"},"condition":{"tagState":"any","olderThan":"1d"}}]' > "$CLEANUP"
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location="$REGION" --policy="$CLEANUP" --no-dry-run >/dev/null \
+  || echo "Note: could not set up deletion of old builds; they may slowly use up free storage."
+
+URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
+if [ -n "$ORG" ]; then
+  say "Done. Open $URL and sign in as $ALLOWED_EMAILS (access can take a few minutes to start working)."
+else
+  cat <<TXT
+
+♠ The Studio is running but still closed to everyone. This project has no Google organization,
+  so sign-in needs these steps once in your browser:
+
+  1. https://console.cloud.google.com/auth/overview?project=$PROJECT
+     Set up the consent screen: audience External, and add $ALLOWED_EMAILS as a test user.
+  2. https://console.cloud.google.com/run/detail/$REGION/$SERVICE/security?project=$PROJECT
+     Under Authentication choose Identity-Aware Proxy (IAP), add $ALLOWED_EMAILS, and save.
+  3. If signing in is refused, IAP needs its own OAuth client:
+     https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run
+
+  Never choose "Allow public access". Then open $URL
+TXT
+fi

@@ -1,6 +1,6 @@
 # Optional: run the Studio in a container. See README ("Docker").
 FROM node:22-alpine
-RUN apk add --no-cache git \
+RUN apk add --no-cache git tar \
  && git config --system --add safe.directory '*'
 WORKDIR /app
 COPY package*.json ./

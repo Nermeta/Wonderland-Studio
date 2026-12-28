@@ -124,9 +124,36 @@ docker compose up --build                              # http://localhost:4747
 
 The container runs as your own user (`STUDIO_UID`/`STUDIO_GID`, default 1000) so files in `./site` stay yours, and the port is published to localhost only. Commits need `GIT_NAME` and `GIT_EMAIL` because the container has no git identity of its own.
 
+## Use it online (Google Cloud)
+
+`cloud/deploy.sh` puts a private copy of the Studio on Google Cloud Run, so you can use it from any browser. Only the Google accounts you allow can open it.
+
+**Before you start** you need:
+1. A Google Cloud project with billing turned on (Google asks for a card even for free use).
+2. A GitHub **fine-grained** token (GitHub → Settings → Developer settings) for **only** the website repository, with **Contents: Read and write** and nothing else.
+
+Then open [Cloud Shell](https://shell.cloud.google.com), a terminal in your browser, and run:
+
+```bash
+git clone https://github.com/Nermeta/Wonderland-Studio && cd Wonderland-Studio
+bash cloud/deploy.sh YOUR_PROJECT_ID
+```
+
+It asks for the token (hidden as you paste) and prints the address when done. Run it again to update the Studio after changing its code; `--new-token` replaces the GitHub token.
+
+**If your project is not in a Google organization** (a plain Gmail account, for example), Google needs a few steps in its website once. The script prints them; until they are done the Studio stays closed to everyone, you included.
+
+How it works:
+- **Sign-in:** Google's Identity-Aware Proxy checks your account before a request reaches the Studio, and the Studio checks Google's signature again itself.
+- **Your work:** each save, commit or branch change is stored in a private bucket before the Studio says it worked, with the last 20 copies kept. Nothing is public until you push a branch.
+- **Separate from your computer:** the online and local Studios each have their own copy of the site. Push from one before you carry on in the other.
+- **Differences:** no **Preview site** or **Quit**. It sleeps when unused, so the first page can take a few seconds.
+- **Cost:** light use by one person should fit Google's free allowances, but Google does not stop at the free limit. Set a budget alert (Billing → Budgets & alerts) to be told if anything is charged.
+- **Remove it:** delete the project, or the `wonderland-studio` service, the `PROJECT_ID-wonderland-studio` bucket and the `studio-github-token` secret. Revoke the GitHub token too.
+
 ## Safety
 
-Binds to `127.0.0.1`, checks the `Host` header (DNS-rebinding guard), rejects cross-origin API calls, validates every filename, and only writes inside the collection folders, `assets/images/badges/` and `.studio-trash/`. Add `.studio-trash/` to the site's `.gitignore`; the git panel already hides it.
+On your own computer it binds to `127.0.0.1`, checks the `Host` header (DNS-rebinding guard), rejects cross-origin API calls, validates every filename, and only writes inside the collection folders, `assets/images/badges/` and `.studio-trash/`. Add `.studio-trash/` to the site's `.gitignore`; the git panel already hides it.
 
 ## Settings
 

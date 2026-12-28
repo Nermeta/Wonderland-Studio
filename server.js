@@ -1,6 +1,7 @@
 /**
  * Wonderland Studio — local editor for the Wynter's Wonderland Jekyll site.
  * Binds to 127.0.0.1 only. Writes files directly into the Jekyll repo.
+ * STUDIO_HOSTED=1 runs it online instead, behind Google sign-in (lib/hosted.js, cloud/).
  *
  * Repo location (first match wins):
  *   1. JEKYLL_REPO env var
@@ -51,6 +52,12 @@ const PROTECTED_BRANCHES = ['main', 'master'];
 // ---------- helpers ----------
 const repoExists = () => fs.existsSync(REPO);
 const slugOk = s => /^[a-z0-9][a-z0-9._-]*$/i.test(s) && !s.includes('..');
+// ---------- online mode ----------
+const Hosted = process.env.STUDIO_HOSTED === '1' ? require('./lib/hosted') : null;
+const hostedCfg = Hosted && Hosted.settings(); // throws if anything is missing, so it never starts unprotected
+const hostedStore = Hosted && Hosted.store(REPO, hostedCfg);
+if (Hosted) Hosted.useGithubToken();
+
 const byId = id => COLLECTIONS.find(c => c.id === id);
 const colDir = c => path.join(REPO, c.dir);
 const httpErr = (status, message, extra) => Object.assign(new Error(message), { status, extra });
@@ -270,21 +277,24 @@ async function gitState() {
 
 // ---------- app ----------
 const app = express();
+if (Hosted) app.use(Hosted.guard(hostedCfg));
 app.use(express.json({ limit: '2mb' }));
 
 // A local tool that writes files and runs git must not be drivable by a random web page.
-app.use((req, res, next) => {
+if (!Hosted) app.use((req, res, next) => {
   const host = (req.get('host') || '').replace(/:\d+$/, '');
   if (!['localhost', '127.0.0.1'].includes(host)) return res.status(403).json({ error: 'Bad host.' }); // DNS-rebinding guard
   next();
 });
-app.use('/api', (req, res, next) => {
+if (!Hosted) app.use('/api', (req, res, next) => {
   const origin = req.get('origin');
   if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
     return res.status(403).json({ error: 'Cross-origin request blocked.' });
   }
   next();
 });
+
+if (Hosted) app.use('/api', hostedStore.keep);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/media', express.static(IMG_DIR, { fallthrough: true })); // /media/badges/x.png ↔ /assets/images/badges/x.png
@@ -597,7 +607,7 @@ app.post('/api/git/commit', wrap(async (req, res) => {
 
 // Sharing: fetch, push the feature branch, fast-forward pull, find the pull request.
 const authHint = m => /Authentication|could not read Username|Permission denied|denied|403/i.test(m)
-  ? m + ' (Sign in once in your terminal with “gh auth login”, then try again.)' : m;
+  ? m + (Hosted ? ' (The GitHub token is missing, expired or lacks access. Run cloud/deploy.sh --new-token to replace it.)' : ' (Sign in once in your terminal with “gh auth login”, then try again.)') : m;
 
 app.post('/api/git/fetch', wrap(async (req, res) => {
   needRepo();
@@ -684,7 +694,11 @@ function saveConfig(patch) {
   fileCfg = cur;
 }
 
-app.get('/api/settings', (req, res) => res.json(settingsView()));
+app.get('/api/settings', (req, res) => {
+  const v = settingsView();
+  if (Hosted) v.info.hosted = { user: req.studioUser };
+  res.json(v);
+});
 
 app.put('/api/settings', wrap(async (req, res) => {
   const b = req.body || {}, patch = {};
@@ -729,6 +743,7 @@ app.post('/api/settings/test-key', wrap(async (req, res) => {
 
 // ---------- quit (so the desktop shortcut's window can be closed from the browser) ----------
 app.post('/api/quit', (req, res) => {
+  if (Hosted) return res.status(400).json({ error: 'The online Studio goes to sleep by itself.' });
   res.json({ ok: true });
   setTimeout(() => process.exit(0), 250);
 });
@@ -736,7 +751,10 @@ app.post('/api/quit', (req, res) => {
 // ---------- local site preview (Jekyll) ----------
 const Site = require('./lib/site');
 app.get('/api/site', (req, res) => res.json(Site.status()));
-app.post('/api/site/start', wrap(async (req, res) => { needRepo(); res.json(Site.start(REPO, { port: previewPort() })); }));
+app.post('/api/site/start', wrap(async (req, res) => {
+  if (Hosted) throw httpErr(400, 'Site preview needs the Studio on your own computer.');
+  needRepo(); res.json(Site.start(REPO, { port: previewPort() }));
+}));
 app.post('/api/site/stop', (req, res) => res.json(Site.stop()));
 
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -744,7 +762,10 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   res.status(err.status || 500).json({ error: err.message || 'Server error.', ...(err.extra || {}) });
 });
 
-if (require.main === module) {
+if (require.main === module && Hosted) {
+  hostedStore.restore().then(how => app.listen(PORT, HOST, () => console.log(`Wonderland Studio is online (site ${how}).`)))
+    .catch(e => { console.error('Could not start: ' + e.message); process.exit(1); });
+} else if (require.main === module) {
   app.listen(PORT, HOST, () => {
     console.log(`\n  ♠ Wonderland Studio is open at http://localhost:${PORT}`);
     console.log(`  ♦ Jekyll repo: ${REPO}${repoExists() ? '' : '  (NOT FOUND — set JEKYLL_REPO or config.json)'}\n`);
