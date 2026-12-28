@@ -1215,7 +1215,7 @@
 
 
   // ---------- start from an existing entry ----------
-  const SKIP_WHEN_COPYING = ['title', 'date', 'finished_date', 'permalink', 'isbn', 'badge_image', 'cert_url', 'summary'];
+  const SKIP_WHEN_COPYING = ['title', 'date', 'finished_date', 'permalink', 'isbn', 'badge_image', 'cert_url', 'summary', 'flower'];
   function renderStartFrom() {
     const wrap = $('#start-wrap'), sel = $('#start-from');
     wrap.hidden = !!state.slug || !state.items.length;
