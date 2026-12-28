@@ -21,11 +21,11 @@
   const mediaUrl = p => (p ? String(p).replace(/^\/assets\/images\//, '/media/') : '');
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   /** Show a cover: the local cached file if there is one, else Open Library (what the site build fetches). */
-  function paintCover(node, isbn, file, emptyText) {
+  function paintCover(node, isbn, file, emptyText, title, author) {
     const clean = String(isbn || '').replace(/[^0-9Xx]/g, '');
     node.style.backgroundImage = ''; node.textContent = emptyText;
     const url = file ? `/media/covers/${encodeURIComponent(file)}`
-      : clean && !(state.settings && state.settings.onlineCovers === false) ? `https://covers.openlibrary.org/b/isbn/${clean}-M.jpg?default=false` : '';
+      : clean && !(state.settings && state.settings.onlineCovers === false) ? `/api/cover/${clean}?${new URLSearchParams({ title: title || '', author: author || '' })}` : '';
     if (!url) return;
     const probe = new Image();
     probe.onload = () => { if (probe.naturalWidth > 1 && node.isConnected) { node.style.backgroundImage = `url("${url}")`; node.textContent = ''; } };
@@ -99,14 +99,14 @@
     head.type = 'button'; head.setAttribute('aria-haspopup', 'true'); head.setAttribute('aria-expanded', 'false');
     const menu = el('ul', 'menu'); menu.hidden = true; menu.setAttribute('role', 'menu');
     for (const c of cols) {
-      const li = el('li', c.id === state.cur && state.view === 'edit' ? 'on' : '', `<span class="g">${esc(c.glyph || '')}</span>${esc(c.label)}`);
+      const li = el('li', c.id === state.cur && state.view === 'edit' ? 'on' : '', `<span class="g">${esc(c.glyph || '')}</span><span>${esc(c.label)}<small>${esc(c.about)}</small></span>`);
       li.setAttribute('role', 'menuitem'); li.tabIndex = 0;
       const go = () => { menu.hidden = true; head.setAttribute('aria-expanded', 'false'); selectCollection(c.id); };
       li.addEventListener('click', go);
       li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
       menu.appendChild(li);
     }
-    head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 220)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
+    head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
     wrap.append(head, menu);
     nav.appendChild(wrap);
     const tb = el('button', 'tab' + (state.view === 'tags' ? ' active' : ''), 'Tags');
@@ -129,7 +129,7 @@
     history.replaceState(null, '', '#' + id);
     state.filter = 'all'; state.search = ''; $('#search').value = '';
     renderTabs();
-    $('#cab-title').textContent = col().label;
+    $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
     $('#btn-new').textContent = `+ New ${col().singular}`;
     await loadList();
     openNew();
@@ -198,7 +198,7 @@
       if (state.cur === 'library') {
         const cv = el('div', 'cover-thumb', '❦');
         const file = state.meta.covers.find(c => c.replace(/\.\w+$/, '') === it.isbn);
-        paintCover(cv, it.isbn, file, '❦');
+        paintCover(cv, it.isbn, file, '❦', it.title, it.sub);
         li.appendChild(cv);
       }
       const txt = el('div');
@@ -660,6 +660,7 @@
           seg.appendChild(b);
         }
         kb.appendChild(seg);
+        if (kindDef().about) kb.appendChild(el('p', 'kind-about small muted', esc(kindDef().about)));
       }
       const fl = el('label', 'field filename');
       fl.innerHTML = '<span>Filename</span>';
@@ -736,7 +737,7 @@
       const isbn = String(state.values.isbn || '').replace(/[^0-9Xx]/g, '');
       const file = state.meta.covers.find(c => c.replace(/\.\w+$/, '') === isbn);
       const big = $('#cover-big');
-      if (big) paintCover(big, isbn, file, 'no cover yet');
+      if (big) paintCover(big, isbn, file, 'no cover yet', state.values.title, state.values.author);
       const hint = $('#cover-hint');
       if (hint) hint.textContent = file ? `assets/images/covers/${file}` : (isbn ? `Preview from Open Library. The site build caches it for ${isbn}.` : 'Add an ISBN and the cover is fetched on the next build.');
     }
@@ -1402,7 +1403,7 @@
     const cov = el('label', 'st-switch'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.onlineCovers;
     cb.addEventListener('change', () => save({ onlineCovers: cb.checked }, cb.checked ? 'Online covers on.' : 'Online covers off.'));
     cov.append(cb, el('span', null, 'Show book covers from Open Library'));
-    row(g2, 'Covers', cov, 'Your browser loads a cover by ISBN when none is cached in the site folder. Turn off to stay fully offline. ISBN lookup still works when you click it.');
+    row(g2, 'Covers', cov, 'The Studio looks a cover up by ISBN, then by title and author, when none is in the site folder. Turn off to stay fully offline. ISBN lookup still works when you click it.');
 
     // Git & preview
     const g3 = group('Git and preview');
@@ -1600,7 +1601,26 @@
     if (s.status === 'starting' && sdlg.open) { clearTimeout(siteTimer); siteTimer = setTimeout(pollSite, 1500); }
   }
   async function pollSite() { try { paintSite(await api('/api/site')); } catch { /* server restarting */ } }
-  $('#site-chip').addEventListener('click', async () => { await pollSite(); sdlg.showModal(); });
+  // The whole website, built from what is saved here. Online this replaces the local Jekyll server.
+  const rdlg = $('#real-dialog');
+  async function showRealSite() {
+    if (isDirty()) {
+      if (!confirm('The preview shows saved work. Save this page as a draft first?')) return;
+      await save(); if (isDirty()) return;
+    }
+    const note = $('#real-note'), frame = $('#real-frame'), open = $('#real-open');
+    frame.hidden = open.hidden = true; frame.removeAttribute('src');
+    note.hidden = false; note.textContent = 'Building your website with your drafts… this can take up to half a minute.';
+    if (!rdlg.open) rdlg.showModal();
+    try {
+      const r = await api('/api/preview', json('POST', { coll: state.view === 'edit' ? state.cur : '', slug: state.view === 'edit' ? state.slug : '' }));
+      frame.src = open.href = r.page; note.hidden = true; frame.hidden = open.hidden = false;
+    } catch (e) { note.textContent = e.message; }
+  }
+  $('#real-close').addEventListener('click', () => { rdlg.close(); $('#real-frame').removeAttribute('src'); });
+  $('#btn-real').addEventListener('click', showRealSite);
+
+  $('#site-chip').addEventListener('click', async () => { if (state.settings && state.settings.info.hosted) return showRealSite(); await pollSite(); sdlg.showModal(); });
   $('#site-close').addEventListener('click', () => { clearTimeout(siteTimer); sdlg.close(); });
   $('#site-start').addEventListener('click', async () => { try { paintSite(await api('/api/site/start', json('POST', {}))); } catch (e) { toast(e.message, true); } });
   $('#site-stop').addEventListener('click', async () => { try { paintSite(await api('/api/site/stop', json('POST', {}))); } catch (e) { toast(e.message, true); } });
@@ -1614,7 +1634,7 @@
     try {
       state.schema = await api('/api/schema');
       await loadSettings();
-      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; $('#site-chip').hidden = true; warnToken(); }
+      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; warnToken(); }
       if (!state.schema.repoExists) {
         const b = $('#banner'); b.hidden = false;
         b.innerHTML = `The Jekyll repo wasn't found at <code>${esc(state.schema.repo)}</code>. Set <code>JEKYLL_REPO</code> or copy <code>config.example.json</code> to <code>config.json</code>, then restart.`;
@@ -1623,7 +1643,7 @@
       const want = location.hash.slice(1);
       state.cur = ids.includes(want) ? want : ids.includes(store.get('ws.cur')) ? store.get('ws.cur') : ids[0];
       renderTabs();
-      $('#cab-title').textContent = col().label;
+      $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
       $('#btn-new').textContent = `+ New ${col().singular}`;
       await loadList();
       openNew();

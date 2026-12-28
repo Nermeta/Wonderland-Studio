@@ -572,3 +572,25 @@ a.btn-mini { text-decoration: none; display: inline-block; }
   #git-branch { max-width: 5rem; }
   .bench .actions { flex-wrap: wrap; }
 }
+
+/* the built website */
+dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: calc(100vw - 2rem); max-width: 1300px; height: calc(100dvh - 2rem); max-height: none; padding: 1rem; }
+.real-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; }
+.real-bar h3 { margin: 0; }
+.real-bar a.btn { text-decoration: none; }
+#real-frame { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: 4px; background: #05070f; }
+
+/* what each section is for */
+.cab-about { margin: -.4rem 0 .9rem; }
+.kindbar .kind-about { flex: 1 1 100%; margin: 0; }
+.tab-menu .menu { width: 21rem; max-width: calc(100vw - 16px); max-height: calc(100dvh - 8rem); overflow-y: auto; }
+.tab-menu .menu li small { display: block; margin-top: .15rem; font: 400 .78rem/1.35 var(--body); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.tab-menu .menu li .g { flex: none; }
+@media (max-width: 920px) { .cabinet { position: static; } }
+@media (max-width: 700px) {
+  #site-chip > span:nth-child(2) { display: inline; }
+  .bench-head { flex-wrap: wrap; }
+  .start-wrap { flex: 1 1 100%; min-width: 0; margin: 0; }
+  .start-wrap span { flex: none; }
+  .start-wrap select { flex: 1; min-width: 0; max-width: none; }
+}

@@ -78,7 +78,7 @@ if gcloud projects get-ancestors "$PROJECT" --format='value(type)' | grep -qx or
 
 say "Building and starting the Studio (a few minutes the first time)"
 gcloud run deploy "$SERVICE" --source=. --region="$REGION" --no-allow-unauthenticated ${IAP[@]+"${IAP[@]}"} \
-  --service-account="$SA" --execution-environment=gen2 --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=180 \
+  --service-account="$SA" --execution-environment=gen2 --cpu=1 --memory=1Gi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=180 \
   --clear-volumes --clear-volume-mounts \
   --add-volume="name=state,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" --add-volume-mount="volume=state,mount-path=/state" \
   --set-secrets="GITHUB_TOKEN=$SECRET:latest" \

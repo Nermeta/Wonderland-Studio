@@ -308,10 +308,10 @@ app.get('/api/schema', (req, res) => {
     repo: REPO,
     repoExists: repoExists(),
     collections: COLLECTIONS.map(c => ({
-      id: c.id, label: c.label, singular: c.singular, glyph: c.glyph, dir: c.dir, datePrefix: !!c.datePrefix,
+      id: c.id, label: c.label, singular: c.singular, glyph: c.glyph, about: c.about, dir: c.dir, datePrefix: !!c.datePrefix,
       dirExists: fs.existsSync(colDir(c)),
       defaults: configDefaults(c),
-      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, fields: v.fields }]))
+      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, about: v.about, fields: v.fields }]))
     }))
   });
 });
@@ -533,6 +533,41 @@ app.post('/api/credential/find', wrap(async (req, res) => {
 app.get('/api/isbn', wrap(async (req, res) => {
   res.json({ results: await require('./lib/isbn').lookupIsbn({ title: req.query.title, author: req.query.author, genres: String(req.query.genres || '').split('|').filter(Boolean), topics: String(req.query.topics || '').split('|').filter(Boolean) }) });
 }));
+
+// ---------- book covers ----------
+const Covers = require('./lib/covers').make(Hosted ? path.join(hostedCfg.stateDir, 'covers') : path.join(require('os').tmpdir(), 'wonderland-studio-covers'));
+app.get('/api/cover/:isbn', wrap(async (req, res) => {
+  const file = onlineCovers() ? await Covers.find({ isbn: req.params.isbn, title: req.query.title, author: req.query.author }) : null;
+  if (!file) throw httpErr(404, 'No cover found.');
+  res.set('Cache-Control', 'private, max-age=86400').type('jpg').send(await fs.promises.readFile(file));
+}));
+
+// ---------- the real website, built from what is saved here ----------
+const Preview = require('./lib/preview').make({ repo: REPO, dir: path.join(require('os').tmpdir(), `wonderland-studio-preview-${process.pid}`) });
+/** An entry's own page; for entries without one (emblems), the page that shows them all. */
+function pageUrl(c, slug) {
+  const groups = require('./lib/links').listLinkables(REPO, [c], () => [{ slug, title: slug }]);
+  const own = groups.find(x => x.id === c.id);
+  if (own) return own.items[0].url;
+  const pages = groups.find(x => x.id === 'pages');
+  const all = pages && pages.items.find(p => p.title.toLowerCase().includes(c.label.toLowerCase()) || p.url === `/${c.id}/` || p.url === `/${c.config}/`);
+  return all ? all.url : '/';
+}
+app.post('/api/preview', wrap(async (req, res) => {
+  needRepo();
+  const c = byId(req.body.coll), slug = String(req.body.slug || '');
+  const lib = byId('library');
+  const books = onlineCovers() ? listDocs(lib).filter(b => b.isbn) : [];
+  const covers = (await Promise.all(books.map(async b => [b.isbn, await Covers.find({ isbn: b.isbn, title: b.title, author: b.sub }).catch(() => null)]))).filter(x => x[1]);
+  await Preview.build(covers);
+  const page = c && findFile(c, slug) ? pageUrl(c, slug) : '/';
+  res.json({ page: Preview.BASE + page, home: Preview.BASE + '/' });
+}));
+app.use(Preview.BASE, (req, res, next) => { res.set({ 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-cache' }); next(); },
+  express.static(Preview.out, { cacheControl: false }),
+  (req, res) => res.status(404).type('html').send('<p style="font-family:sans-serif;margin:3rem">This page is not in the preview. Go back to the Studio and press <b>Preview</b> to build it again.</p>'));
+// Pages also use addresses from the top of the site, such as /assets/… or a link to /tutorials/…: send those to the preview.
+app.get(/^\/(?!api\/|media\/)./, (req, res, next) => (Preview.has(req.path) ? res.redirect(302, Preview.BASE + req.path.replace(/\/{2,}/g, '/')) : next()));
 
 // ---------- pages a link can point to ----------
 app.get('/api/linkables', wrap(async (req, res) => {

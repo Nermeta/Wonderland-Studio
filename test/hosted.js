@@ -85,6 +85,7 @@ const app = require('../server');
   fs.renameSync(archive + '.ok', archive); await store.restore();
   assert.ok(!fs.readFileSync(path.join(env.JEKYLL_REPO, '.git', 'config'), 'utf8').includes('tok-123'));
   assert.strictEqual((await call('/api/quit', { method: 'POST', body: {} })).status, 400);
+  for (const p of ['/site-preview/', '/api/cover/9780770436193']) assert.strictEqual((await call(p, { tok: '' })).status, 403, 'preview and covers are private');
   assert.strictEqual((await call('/api/site/start', { method: 'POST', body: {} })).status, 400);
 
   // pull requests: a github.com address that really goes to the throwaway site

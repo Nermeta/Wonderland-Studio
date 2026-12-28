@@ -24,7 +24,7 @@
     <button id="git-chip" class="git-chip" type="button" hidden title="Branch and commit">
       <span class="git-glyph">⎇</span><span id="git-branch"></span><span id="git-count" class="git-count"></span>
     </button>
-    <button id="site-chip" class="git-chip" type="button" title="Run the website locally to check it">
+    <button id="site-chip" class="git-chip" type="button" title="See the website with your drafts, before publishing">
       <span class="git-glyph">◐</span><span>Preview</span><span id="site-dot" class="site-dot" hidden></span>
     </button>
     <button id="quit-chip" class="git-chip quit-chip" type="button" title="Stop the Studio">
@@ -42,6 +42,7 @@
         <h2 id="cab-title">The Cabinet</h2>
         <button id="btn-new" class="btn btn-primary" type="button">+ New</button>
       </div>
+      <p id="cab-about" class="small muted cab-about"></p>
       <input id="search" class="search" type="search" placeholder="Search this drawer…" aria-label="Search">
       <div id="filters" class="filters"></div>
       <ul id="item-list" class="item-list"></ul>
@@ -88,7 +89,7 @@
         </div>
 
         <div id="pane-preview" hidden>
-          <p class="small muted">An approximation of the site layout using this entry's front matter. Run a real Jekyll build for pixel-accurate output.</p>
+          <p class="small muted">A quick sketch of the page as you type. <button type="button" id="btn-real" class="linkish">See it on the real website</button></p>
           <iframe id="preview-frame" class="preview-frame" sandbox="" title="Preview"></iframe>
         </div>
 
@@ -194,6 +195,16 @@
       <span class="spacer"></span>
       <button class="btn" id="git-close" type="button">Close</button>
     </div>
+  </dialog>
+
+  <dialog id="real-dialog" class="real">
+    <div class="real-bar">
+      <h3>Website preview</h3><span class="small muted">Only you can see this</span><span class="spacer"></span>
+      <a class="btn" id="real-open" target="_blank" rel="noopener" hidden>Full screen ↗</a>
+      <button class="btn" id="real-close" type="button">Close</button>
+    </div>
+    <p id="real-note" class="notice" hidden></p>
+    <iframe id="real-frame" title="Website preview" hidden></iframe>
   </dialog>
 
   <dialog id="site-dialog" class="wide">

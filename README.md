@@ -80,7 +80,7 @@ The body box has a Markdown toolbar (bold, italic, headings, lists, quote, code,
 
 ## Covers and ISBN lookup
 
-The site's deploy workflow downloads covers from Open Library and caches them, so a fresh clone often has no `assets/images/covers/` files. The Studio therefore shows the local file when there is one and otherwise loads the cover straight from Open Library in your browser (the ISBN is sent to openlibrary.org). **Look up ISBN** (Library form) searches Open Library with the title and author you typed. Pick a result to set the ISBN and fill in any empty author, page count, genre and topic. Genre and topic only use values you already have (plus fiction/nonfiction, inferred from Open Library's subjects), so a genre you have never used is not added automatically. Both need internet access.
+The site's deploy workflow downloads covers from Open Library and caches them, so a fresh clone often has no `assets/images/covers/` files. The Studio therefore shows the local file when there is one and otherwise finds one on Open Library the way the website's build does: by ISBN, then any edition of the same book, then title and author (these are sent to openlibrary.org). **Look up ISBN** (Library form) searches Open Library with the title and author you typed. Pick a result to set the ISBN and fill in any empty author, page count, genre and topic. Genre and topic only use values you already have (plus fiction/nonfiction, inferred from Open Library's subjects), so a genre you have never used is not added automatically. Both need internet access.
 
 ## Credential links (Emblems)
 
@@ -158,7 +158,8 @@ How it works:
 - **Sign-in:** Google's Identity-Aware Proxy checks your account before a request reaches the Studio, and the Studio checks Google's signature again itself.
 - **Your work:** each save, commit or branch change is stored in a private bucket before the Studio says it worked, with the last 20 copies kept. Nothing is public until you publish or push a branch.
 - **Separate from your computer:** the online and local Studios each have their own copy of the site. Push from one before you carry on in the other.
-- **Differences:** no **Preview site** or **Quit**. It sleeps when unused, so the first page can take a few seconds.
+- **Preview** builds the real website from what is saved, drafts included, and shows it inside the Studio. Only you can open it. If you change the website's Gemfile, run `cloud/deploy.sh` again.
+- **Differences:** no **Quit**. It sleeps when unused, so the first page can take a few seconds.
 - **Cost:** light use by one person should fit Google's free allowances, but Google does not stop at the free limit. Set a budget alert (Billing → Budgets & alerts) to be told if anything is charged.
 - **Remove it:** delete the project, or the `wonderland-studio` service, the `PROJECT_ID-wonderland-studio` bucket and the `studio-github-token` secret. Revoke the GitHub token too.
 
