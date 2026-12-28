@@ -97,6 +97,15 @@ Saving never rewrites a whole header. Front matter is split into per-key blocks 
 
 `npm test` runs the unit tests (tags, credentials, auto-fill, settings, site values, templates, the shortcut script), then copies your site to a temp folder, does a no-op save on every file, and fails if one byte differs.
 
+## Publishing: draft → ready → live
+
+- **Save draft** keeps a page in the Studio only. **Save as ready** saves it and marks it finished. Editing a ready page makes it a draft again until you mark it ready.
+- **Publish** (header) lists what is ready, what is a draft, and what is waiting. **Publish pages** sends only the ready ones to GitHub, on a new branch with a pull request. Drafts are never sent, and a new badge picture goes along with its emblem.
+- **Put it live** merges that pull request after you confirm, which updates the website. **Review** opens it on GitHub first (merging there works too), and **Take back** closes it and returns the pages to ready.
+- If a page was also changed on GitHub, the Studio stops and says so instead of overwriting either version.
+
+It works from `main` with no branches to manage. It needs the GitHub token (online) or the GitHub CLI's sign-in. The git panel below is still there for doing things by hand.
+
 ## Git: commit, push, review
 
 The chip in the header shows the current branch, the number of changed files and any commits not pushed (↑2). Open it to create or switch branches, pick files, and commit with a one-line message (max 100 characters). Under **Share on GitHub**:
@@ -104,7 +113,7 @@ The chip in the header shows the current branch, the number of changed files and
 - **Check GitHub** runs `git fetch --prune`, so the status below it is current. **Pull updates** appears when your branch is behind and fast-forwards only.
 - **Update from main** is for after you merge a pull request on GitHub: it switches to `main` and downloads the merged work (the Studio edits a local copy, so merged changes only appear after this). It refuses while you have uncommitted changes.
 - **Push branch** pushes the current feature branch to `origin`. It refuses on `main`/`master`, refuses while files are uncommitted, never forces, and tells you to run `gh auth login` if GitHub rejects your sign-in.
-- **Open pull request** appears once the branch is pushed: check the title, add a description if you like, and the Studio opens it on GitHub. If one exists, you get a link to it instead. It uses the GitHub token (online) or the GitHub CLI's sign-in (`gh auth login`); with neither, the button links to GitHub's own form. Review and merge on GitHub; the Studio does not merge.
+- **Open pull request** appears once the branch is pushed: check the title, add a description if you like, and the Studio opens it on GitHub. If one exists, you get a link to it instead. It uses the GitHub token (online) or the GitHub CLI's sign-in (`gh auth login`); with neither, the button links to GitHub's own form. Merge it on GitHub.
 - Commits on `main`/`master` are refused. Create a feature branch first, and check that your branch includes the newest `main` (the dialog says when it doesn't).
 
 ## Preview the site locally
@@ -147,7 +156,7 @@ It shows a link that opens GitHub's token page already filled in, asks for the t
 
 How it works:
 - **Sign-in:** Google's Identity-Aware Proxy checks your account before a request reaches the Studio, and the Studio checks Google's signature again itself.
-- **Your work:** each save, commit or branch change is stored in a private bucket before the Studio says it worked, with the last 20 copies kept. Nothing is public until you push a branch.
+- **Your work:** each save, commit or branch change is stored in a private bucket before the Studio says it worked, with the last 20 copies kept. Nothing is public until you publish or push a branch.
 - **Separate from your computer:** the online and local Studios each have their own copy of the site. Push from one before you carry on in the other.
 - **Differences:** no **Preview site** or **Quit**. It sleeps when unused, so the first page can take a few seconds.
 - **Cost:** light use by one person should fit Google's free allowances, but Google does not stop at the free limit. Set a budget alert (Billing → Budgets & alerts) to be told if anything is charged.

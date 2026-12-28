@@ -546,3 +546,29 @@ a.btn-mini { text-decoration: none; display: inline-block; }
 
 /* fixed so the scrolling tab strip cannot clip the menu */
 .tab-menu .menu { position: fixed; }
+
+/* publishing */
+.pub-chip { color: var(--brass-hi); border-color: var(--brass); background: rgba(184,145,74,.12); }
+.pub-chip:hover { background: rgba(184,145,74,.24); }
+.pill.pub-draft { color: var(--muted); }
+.pill.pub-ready { color: var(--teal); border-color: var(--teal); }
+.pill.pub-waiting { color: var(--fuchsia); border-color: var(--fuchsia); }
+.pub-sec { margin: 0 0 1.2rem; }
+.pub-sec h4 { margin: 0 0 .4rem; font: 600 .75rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--brass); }
+.pub-list { list-style: none; margin: .4rem 0 .9rem; padding: 0; }
+.pub-list li { display: flex; align-items: center; gap: .8rem; padding: .5rem 0; border-bottom: 1px solid rgba(184,145,74,.15); }
+.pub-list .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pub-list .m { color: var(--muted); font-size: .78rem; }
+.pub-list .m b { color: var(--warn); }
+.pub-list .btn-mini { flex: none; }
+.pub-job { padding: .8rem; border: 1px solid var(--line); border-radius: 4px; }
+
+/* phones: the tabs get a line of their own */
+@media (max-width: 700px) {
+  .masthead { flex-wrap: wrap; }
+  .brand { margin-right: auto; }
+  .tabs { order: 3; width: 100%; flex-wrap: nowrap; }
+  .header-actions { display: flex; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; }
+  #git-branch { max-width: 5rem; }
+  .bench .actions { flex-wrap: wrap; }
+}

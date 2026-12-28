@@ -10,7 +10,7 @@
     newSlug: '', slugTouched: false,
     savedKey: '', pendingFile: null, pendingUrl: null,
     filter: 'all', search: '', pane: 'edit', git: null,
-    view: 'edit', vocab: null, claude: false, tv: { field: 'tags', filter: 'all', search: '' }
+    view: 'edit', publish: null, vocab: null, claude: false, tv: { field: 'tags', filter: 'all', search: '' }
   };
 
   // ---------- utils ----------
@@ -207,6 +207,8 @@
       if (it.difficulty) pills.push(`<span class="pill">${esc(it.difficulty)}</span>`);
       if (it.public === false) pills.push('<span class="pill warn" title="Excluded from context.json">hidden</span>');
       if (it.warnings) pills.push('<span class="pill warn" title="Front matter needs attention">⚠</span>');
+      const pub = state.publish && state.publish.items.find(p => p.coll === state.cur && p.slug === it.slug);
+      if (pub) pills.unshift(`<span class="pill pub-${pub.state}">${pub.state}</span>`);
       txt.innerHTML = `<div class="t">${esc(it.title)}</div><div class="m">${pills.join('')}${it.sub ? `<span>${esc(it.sub)}</span>` : ''}${it.date ? `<span>${esc(it.date)}</span>` : ''}</div>`;
       li.appendChild(txt);
       li.addEventListener('click', () => openItem(it.slug));
@@ -800,7 +802,7 @@
 
   // ---------- save / revert / delete ----------
   let saving = false;
-  async function save(force) {
+  async function save(force, ready) {
     if (saving) return; // a second click or Ctrl+S while saving must not create a second copy
     const missing = visibleFields().filter(f => f.required && (f.type === 'list' ? !state.values[f.key].length : !String(state.values[f.key] ?? '').trim()));
     document.querySelectorAll('.field.bad').forEach(x => x.classList.remove('bad'));
@@ -810,7 +812,7 @@
       const focusEl = w && w.querySelector('input,select,textarea,button'); if (focusEl) focusEl.focus();
       return toast(`${missing.map(f => f.label).join(', ')} ${missing.length > 1 ? 'are' : 'is'} required.`, true);
     }
-    const btn = $('#btn-save'); btn.disabled = true; saving = true;
+    const btn = $('#btn-save'); btn.disabled = $('#btn-ready').disabled = true; saving = true;
     try {
       if (state.pendingFile) {
         const fd = new FormData(); fd.append('badge', state.pendingFile);
@@ -826,21 +828,103 @@
         r = await api(`/api/c/${state.cur}`, json('POST', { kind: state.kind, values: state.values, body: state.body, slug: state.newSlug || undefined }));
       }
       const wasNew = !state.slug;
+      let marked = null;
       await loadList();
       const d = await api(`/api/c/${state.cur}/${encodeURIComponent(r.slug)}`);
       setDoc({ slug: r.slug, kind: d.kind, values: fromServer(d.kind, d.values), body: d.body, other: d.other, warnings: d.warnings, mtime: d.mtime, file: d.file });
+      if (state.publish) {
+        marked = await api('/api/publish/ready', json('POST', { paths: [d.file], ready: !!ready }));
+        await refreshPublish(marked);
+      }
+      const isReady = marked && marked.items.some(i => i.path === d.file && i.state === 'ready');
       const spelled = (r.normalized || []).map(n => `${n.from} → ${n.to}`);
-      toast((r.unchanged ? 'No changes to save.' : wasNew ? `Created ${d.file}` : `Saved ${d.file} — changed: ${r.changed.join(', ')}`) + (spelled.length ? ` · spelling matched: ${spelled.join(', ')}` : ''));
+      toast((ready && isReady ? 'Saved and ready to publish.' : ready ? 'Saved. It already matches the live site.' : r.unchanged ? 'No changes to save.' : wasNew ? `Created ${d.file}` : `Saved ${d.file} — changed: ${r.changed.join(', ')}`) + (spelled.length ? ` · spelling matched: ${spelled.join(', ')}` : ''));
       await refreshGit();
     } catch (e) {
       if (e.status === 409 && e.data && e.data.conflict) {
-        if (confirm('This file changed on disk since you opened it (another editor or a git checkout?).\n\nOverwrite it with what you have here?')) { btn.disabled = false; saving = false; return save(true); }
+        if (confirm('This file changed on disk since you opened it (another editor or a git checkout?).\n\nOverwrite it with what you have here?')) { saving = false; return save(true, ready); }
       } else toast(e.message, true);
-    } finally { btn.disabled = false; saving = false; }
+    } finally { btn.disabled = $('#btn-ready').disabled = false; saving = false; }
   }
+  $('#btn-ready').addEventListener('click', () => save(false, true));
+
+  // ---------- publishing: drafts → ready → live ----------
+  async function refreshPublish(data) {
+    try { state.publish = data || await api('/api/publish'); } catch { state.publish = null; }
+    const p = state.publish; // null: the site folder is not connected to GitHub
+    $('#pub-chip').hidden = $('#btn-ready').hidden = !p;
+    if (p) {
+      const n = p.items.filter(i => i.state === 'ready' && !i.with).length;
+      $('#pub-count').textContent = [n ? `${n} ready` : '', p.pending.length ? `${p.pending.length} waiting` : ''].filter(Boolean).join(' · ');
+    }
+    renderList();
+    if ($('#pub-dialog').open) renderPublish();
+  }
+
+  const pubTitle = list => (list.length === 1 ? `${{ new: 'Add', updated: 'Update', removed: 'Remove' }[list[0].change]} ${list[0].title}`.slice(0, 100) : `Publish ${list.length} pages`);
+  async function pubAction(btn, path, body, done) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
+    try {
+      const r = await api('/api/publish' + path, json('POST', body));
+      await refreshPublish(r); showPubNote(r.warning || r.note); if (done) toast(done);
+      await loadList(); refreshGit();
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
+  }
+  function showPubNote(text) { const n = $('#pub-note'); n.hidden = !text; n.textContent = text || ''; }
+
+  function renderPublish() {
+    const p = state.publish, root = $('#pub-body'); root.innerHTML = '';
+    if (!p) { root.appendChild(el('p', 'hint', 'This site folder is not connected to GitHub.')); return; }
+    const button = (text, cls, fn) => { const b = el('button', cls, esc(text)); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
+    const section = (title, note) => { const s = el('section', 'pub-sec'); s.appendChild(el('h4', null, esc(title))); if (note) s.appendChild(el('p', 'small muted', esc(note))); root.appendChild(s); return s; };
+    const line = (i, ...controls) => {
+      const li = el('li'), t = el('div', 'grow', `<div class="t">${esc(i.title)}</div><div class="m">${esc(i.change)} · ${esc(i.where)}${i.stale ? ' · <b>also changed on GitHub</b>' : ''}</div>`);
+      li.append(t, ...controls); return li;
+    };
+    const own = p.items.filter(i => !i.with);
+
+    for (const job of p.pending) {
+      const s = section('Waiting to go live', '');
+      const box = el('div', 'pub-job', `<div class="t">${esc(job.title)}</div>`);
+      const row = el('div', 'share-row');
+      if (job.number) row.appendChild(button('Put it live', 'btn btn-primary', b => { if (confirm(`Put “${job.title}” on your live website?`)) pubAction(b, '/live', { branch: job.branch }, 'Done. The website updates in a few minutes.'); }));
+      const a = el('a', 'btn', job.number ? `Review #${job.number} ↗` : 'Finish on GitHub ↗'); a.href = job.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      row.append(a, button('Take back', 'btn', b => pubAction(b, '/take-back', { branch: job.branch }, 'Taken back. Nothing went live.')));
+      box.appendChild(row); s.appendChild(box);
+    }
+
+    const ready = own.filter(i => i.state === 'ready');
+    const r = section('Ready', ready.length ? '' : 'Nothing yet. Press “Save as ready” on a page when it is finished.');
+    if (ready.length) {
+      const ul = el('ul', 'pub-list');
+      ready.forEach(i => ul.appendChild(line(i, button('Back to draft', 'btn-mini', b => pubAction(b, '/ready', { paths: [i.path], ready: false })))));
+      const title = el('input'); title.type = 'text'; title.maxLength = 100; title.value = pubTitle(ready);
+      const f = el('label', 'field', '<span>What are you publishing?</span>'); f.appendChild(title);
+      const bar = el('div', 'share-row');
+      bar.appendChild(button(ready.length === 1 ? 'Publish 1 page' : `Publish ${ready.length} pages`, 'btn btn-primary', b => pubAction(b, '', { paths: ready.map(i => i.path), title: title.value }, 'Sent to GitHub. Put it live when you are happy with it.')));
+      r.append(ul, f, bar);
+    }
+
+    const drafts = own.filter(i => i.state === 'draft');
+    const d = section('Drafts', drafts.length ? 'Saved in the Studio only. These are not sent anywhere.' : 'No drafts.');
+    if (drafts.length) {
+      const ul = el('ul', 'pub-list');
+      drafts.forEach(i => ul.appendChild(line(i, button('Mark ready', 'btn-mini', b => pubAction(b, '/ready', { paths: [i.path], ready: true })))));
+      d.appendChild(ul);
+    }
+  }
+
+  $('#pub-chip').addEventListener('click', async () => {
+    showPubNote(''); $('#pub-dialog').showModal(); renderPublish();
+    $('#pub-busy').hidden = false;
+    try { const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); showPubNote(r.note); await loadList(); }
+    catch (e) { showPubNote(e.message); } finally { $('#pub-busy').hidden = true; }
+  });
+  $('#pub-close').addEventListener('click', () => $('#pub-dialog').close());
 
   // ---------- git ----------
   async function refreshGit() {
+    refreshPublish();
     try { state.git = await api('/api/git'); } catch { state.git = null; }
     const chip = $('#git-chip');
     const g = state.git;
@@ -849,8 +933,7 @@
     $('#git-branch').textContent = g.branch || 'detached HEAD';
     const up = g.remote && g.remote.ahead ? ` ↑${g.remote.ahead}` : '';
     $('#git-count').textContent = [g.changes.length ? `${g.changes.length} changed` : '', up.trim()].filter(Boolean).join(' · ');
-    chip.classList.toggle('warn', g.protected);
-    chip.title = g.protected ? `On ${g.branch || 'detached HEAD'} — create a feature branch before committing` : 'Branch and commit';
+    chip.title = 'Branches and commits, by hand. For everyday use, use Publish.';
     if (!$('#git-dialog').open) return;
     fillGitDialog();
   }

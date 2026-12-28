@@ -18,6 +18,9 @@
     </div>
     <nav id="tabs" class="tabs" aria-label="Collections"></nav>
     <div class="header-actions">
+    <button id="pub-chip" class="git-chip pub-chip" type="button" hidden title="Drafts, ready pages and publishing">
+      <span class="git-glyph">✦</span><span>Publish</span><span id="pub-count" class="git-count"></span>
+    </button>
     <button id="git-chip" class="git-chip" type="button" hidden title="Branch and commit">
       <span class="git-glyph">⎇</span><span id="git-branch"></span><span id="git-count" class="git-count"></span>
     </button>
@@ -93,7 +96,8 @@
           <button type="button" id="btn-delete" class="btn btn-danger" hidden>Off with its head</button>
           <span class="spacer"></span>
           <button type="button" id="btn-revert" class="btn">Revert</button>
-          <button type="submit" id="btn-save" class="btn btn-primary">Save to repo</button>
+          <button type="submit" id="btn-save" class="btn">Save draft</button>
+          <button type="button" id="btn-ready" class="btn btn-primary" title="Save, and mark it finished so it can be published">Save as ready</button>
         </div>
       </form>
     </section>
@@ -128,6 +132,17 @@
       <span class="spacer"></span>
       <button class="btn" id="confirm-no" type="button">Keep it</button>
       <button class="btn btn-danger" id="confirm-yes" type="button">Remove</button>
+    </div>
+  </dialog>
+
+  <dialog id="pub-dialog" class="wide">
+    <h3>Publish</h3>
+    <p id="pub-note" class="notice warn" hidden></p>
+    <div id="pub-body"></div>
+    <div class="actions">
+      <span id="pub-busy" class="small muted" hidden>Checking GitHub…</span>
+      <span class="spacer"></span>
+      <button class="btn" id="pub-close" type="button">Close</button>
     </div>
   </dialog>
 

@@ -224,8 +224,8 @@ function normalizeTagFields(kind, clean, orig) {
 }
 
 // ---------- git ----------
-const git = (args) => new Promise((resolve, reject) => {
-  execFile('git', args, { cwd: REPO, maxBuffer: 10 * 1024 * 1024, windowsHide: true, timeout: 90000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
+const git = (args, env) => new Promise((resolve, reject) => {
+  execFile('git', args, { cwd: REPO, maxBuffer: 10 * 1024 * 1024, windowsHide: true, timeout: 90000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env } }, (err, stdout, stderr) => {
     if (err) return reject(httpErr(400, (stderr || err.message).trim().split('\n').slice(0, 4).join(' ')));
     resolve(stdout);
   });
@@ -685,6 +685,39 @@ app.post('/api/git/pr', wrap(async (req, res) => {
   if (!canCreate) throw httpErr(400, tok ? 'This branch has nothing new to propose.' : 'Push a feature branch first, and sign in to GitHub.');
   res.status(201).json({ pr: await GitHub.create(tok, st.remote.web, { branch: st.branch, base: st.remote.base, title, body }) });
 }));
+
+// ---------- publishing: drafts → ready → live ----------
+const entryAt = p => {
+  const c = COLLECTIONS.find(x => p.startsWith(x.dir + '/')), m = c && p.slice(c.dir.length + 1).match(/^([^/]+)\.(md|markdown)$/);
+  return m ? { c, slug: m[1] } : null;
+};
+const Publish = require('./lib/publish').make({
+  repo: REPO, git, github: GitHub, web: () => siteWeb(), prefix: branchPrefix,
+  ignore: p => p.startsWith(TRASH + '/'),
+  describe: p => {
+    const e = entryAt(p);
+    if (!e) return { title: p === '_config.yml' ? 'Website settings' : p === 'assets/js/chat.js' ? 'AI chat address' : p, where: 'Site files' };
+    let title = e.slug;
+    try { title = String(readDoc(e.c, e.slug).data.title || e.slug); } catch { /* removed or unreadable */ }
+    return { title, where: e.c.label, coll: e.c.id, slug: e.slug };
+  },
+  needs: p => {
+    const e = entryAt(p);
+    try { const img = e && e.c.id === 'emblems' && readDoc(e.c, e.slug).data.badge_image; return img ? ['assets/images/badges/' + path.basename(String(img))] : []; } catch { return []; }
+  }
+});
+const publishing = fn => wrap(async (req, res) => { needRepo(); try { res.json(await fn(req.body || {})); } catch (e) { throw e.status === 400 ? httpErr(400, authHint(e.message)) : e; } });
+const strings = v => (Array.isArray(v) ? v.map(String).slice(0, 500) : []);
+app.get('/api/publish', publishing(() => Publish.view()));
+app.post('/api/publish', publishing(b => {
+  const title = String(b.title || '').trim();
+  if (!title || /[\r\n]/.test(title) || title.length > 100) throw httpErr(400, 'Say in one line, up to 100 characters, what you are publishing.');
+  return Publish.publish(strings(b.paths), title);
+}));
+app.post('/api/publish/ready', publishing(b => Publish.mark(strings(b.paths), !!b.ready)));
+app.post('/api/publish/refresh', publishing(() => Publish.refresh()));
+app.post('/api/publish/live', publishing(b => Publish.goLive(String(b.branch || ''))));
+app.post('/api/publish/take-back', publishing(b => Publish.takeBack(String(b.branch || ''))));
 
 // ---------- settings ----------
 const sourceOf = (envName, fileKey) => (process.env[envName] ? 'environment' : fileCfg[fileKey] ? 'config' : 'default');
