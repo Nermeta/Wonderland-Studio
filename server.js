@@ -512,10 +512,15 @@ app.post('/api/autofill', wrap(async (req, res) => {
   const docs = listDocs(c).filter(i => !i.error).map(i => ({ ...readDoc(c, i.slug).data, __slug: i.slug }));
   const AF = require('./lib/autofill');
   const input = { collLabel: c.label, fields, values: b.values || {}, body: String(b.body || ''), docs, inventory: inventory(), titleSlug: b.slug || '' };
+  const v = input.values;
+  const book = c.id === 'library' && !v.pages && (v.isbn || v.title) && onlineCovers()
+    ? require('./lib/isbn').findPages({ isbn: v.isbn, title: v.title, author: v.author }).catch(() => null) : null;
+  const withPages = async list => { const f = await book; return f ? [...list, { key: 'pages', value: f.pages, reason: f.reason }] : list; };
   if (b.mode === 'claude') {
-    res.json({ mode: 'claude', proposals: await AF.claudeAutofill(input, { apiKey: apiKey(), model: tagModel() }), needsClaude: [] });
+    res.json({ mode: 'claude', proposals: await withPages(await AF.claudeAutofill(input, { apiKey: apiKey(), model: tagModel() })), needsClaude: [] });
   } else {
-    res.json({ mode: 'local', ...AF.localAutofill(input) });
+    const r = AF.localAutofill(input);
+    res.json({ mode: 'local', ...r, proposals: await withPages(r.proposals) });
   }
 }));
 
@@ -532,6 +537,10 @@ app.post('/api/credential/find', wrap(async (req, res) => {
 // ---------- ISBN lookup (Open Library) ----------
 app.get('/api/isbn', wrap(async (req, res) => {
   res.json({ results: await require('./lib/isbn').lookupIsbn({ title: req.query.title, author: req.query.author, genres: String(req.query.genres || '').split('|').filter(Boolean), topics: String(req.query.topics || '').split('|').filter(Boolean) }) });
+}));
+
+app.get('/api/pages', wrap(async (req, res) => {
+  res.json((await require('./lib/isbn').findPages({ isbn: req.query.isbn, title: req.query.title, author: req.query.author })) || { pages: null });
 }));
 
 // ---------- book covers ----------

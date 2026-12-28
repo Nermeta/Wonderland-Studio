@@ -332,6 +332,7 @@
     if (f.type === 'combo' && optionsFor(f).length) attachDropdown(w, input, f, { clear: false, pick: v => { input.value = v; state.values[f.key] = v; afterChange(f.key); } });
     if (f.key === 'cert_url' && state.cur === 'emblems') w.appendChild(buildCredentialFinder(input));
     if (f.key === 'isbn' && state.cur === 'library') w.appendChild(buildIsbnLookup(w, input));
+    if (f.key === 'pages' && state.cur === 'library') w.appendChild(buildPagesLookup());
     return addHint(w, f);
   }
 
@@ -380,7 +381,38 @@
     return box;
   }
 
+  /** Fill in the page count if it is still empty. Returns what was found, or null. */
+  async function fetchPages(fallback) {
+    const entry = state.values, empty = () => !String(entry.pages ?? '').trim();
+    if (!empty()) return null;
+    const { isbn = '', title = '', author = '' } = entry;
+    let r = null;
+    try { r = await api('/api/pages?' + new URLSearchParams({ isbn: isbn || '', title: title || '', author: author || '' })); } catch (e) { if (!fallback) throw e; }
+    const pages = (r && r.pages) || fallback;
+    if (!pages || state.values !== entry || (entry.isbn || '') !== (isbn || '') || !empty()) return null; // moved on, or typed one meanwhile
+    entry.pages = pages;
+    const inp = document.querySelector('[data-key="pages"] input'); if (inp) inp.value = pages;
+    afterChange('pages');
+    return { pages, reason: (r && r.pages && r.reason) || 'typical of its editions. Check your copy' };
+  }
+
+  function buildPagesLookup() {
+    const box = el('div', 'suggest'), btn = el('button', 'btn-mini', 'Find page count'); btn.type = 'button';
+    btn.title = 'Looks it up on Open Library by ISBN, then by title and author.';
+    btn.addEventListener('click', async () => {
+      if (String(state.values.pages ?? '').trim()) return toast('Clear the page count first to look it up again.');
+      if (!state.values.isbn && !state.values.title) return toast('Enter a title or ISBN first.', true);
+      btn.disabled = true; btn.textContent = 'Searching…';
+      try { const r = await fetchPages(); toast(r ? `${r.pages} pages: ${r.reason}.` : 'Open Library has no page count for this book. Type it from your copy.', !r); }
+      catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = 'Find page count'; }
+    });
+    box.appendChild(btn);
+    return box;
+  }
+
   function buildIsbnLookup(w, input) {
+    input.addEventListener('change', () => { if (/^(\d{9}[\dX]|\d{13})$/i.test(input.value.replace(/[\s-]/g, ''))) fetchPages().catch(() => {}); });
     const box = el('div', 'suggest');
     const bar = el('div', 'suggest-bar');
     const btn = el('button', 'btn-mini', 'Look up ISBN'); btn.type = 'button';
@@ -406,7 +438,7 @@
           b.type = 'button';
           b.addEventListener('click', () => {
             state.values.isbn = m.isbn; input.value = m.isbn; afterChange('isbn');
-            fill('author', m.author); fill('pages', m.pages); fill('topic', m.topic);
+            fill('author', m.author); fetchPages(m.pages); fill('topic', m.topic);
             const gw = document.querySelector('[data-key="genre"]');
             if (gw && gw._add && !(state.values.genre || []).length) m.genre.forEach(g => gw._add(g));
             list.innerHTML = ''; toast('ISBN set. Empty author, pages, genre and topic were filled in too.');
