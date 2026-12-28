@@ -35,7 +35,7 @@ case "$GIT_NAME$GIT_EMAIL$ALLOWED_EMAILS" in *'|'*) echo "Names and emails canno
 
 say "Turning on the Google services it needs"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  secretmanager.googleapis.com storage.googleapis.com iap.googleapis.com
+  secretmanager.googleapis.com storage.googleapis.com iap.googleapis.com cloudresourcemanager.googleapis.com
 
 say "Private storage for your drafts"
 if ! gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
@@ -90,7 +90,7 @@ retry gcloud run services add-iam-policy-binding "$SERVICE" --region="$REGION" \
   --member="serviceAccount:service-$NUMBER@gcp-sa-iap.iam.gserviceaccount.com" --role=roles/run.invoker >/dev/null
 if [ -n "$ORG" ]; then
   for e in ${ALLOWED_EMAILS//,/ }; do
-    gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
+    retry gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
       --member="user:$e" --role=roles/iap.httpsResourceAccessor >/dev/null
   done
 fi
