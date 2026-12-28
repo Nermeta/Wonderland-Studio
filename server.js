@@ -648,19 +648,42 @@ app.post('/api/git/pull', wrap(async (req, res) => {
   res.json({ state: await gitState() });
 }));
 
-// Open pull request for this branch, if the GitHub CLI is signed in. Optional.
+// ---------- pull requests (open and look up; merging stays on GitHub) ----------
+const GitHub = require('./lib/github');
+
+/** The branch's pull request, and whether a new one can be opened from what is on GitHub now. */
+async function prState() {
+  const st = await gitState();
+  const out = { pr: null, canCreate: false, title: '', st };
+  if (!st.isRepo || st.protected || !st.remote.web || !st.remote.onRemote || !st.remote.base) return out;
+  const tok = await GitHub.token();
+  if (!tok) return out; // no sign-in here: the page falls back to a link to GitHub
+  out.tok = tok;
+  out.pr = await GitHub.find(tok, st.remote.web, st.branch);
+  const head = `refs/remotes/origin/${st.branch}`;
+  const subjects = (await git(['log', '--reverse', '--format=%s', `refs/remotes/origin/${st.remote.base}..${head}`])).split('\n').filter(Boolean);
+  const finished = out.pr && out.pr.sha === (await git(['rev-parse', head])).trim(); // nothing new since that one was merged or closed
+  out.canCreate = !!subjects.length && !(out.pr && out.pr.state === 'OPEN') && !finished;
+  out.title = subjects[subjects.length - 1] || '';
+  return out;
+}
+
 app.get('/api/git/pr', wrap(async (req, res) => {
   needRepo();
-  const st = await gitState();
-  let pr = null;
-  if (st.branch && st.remote.onRemote) {
-    pr = await new Promise(resolve => execFile('gh', ['pr', 'list', '--head', st.branch, '--state', 'all', '--json', 'url,state,number', '--limit', '1'],
-      { cwd: REPO, timeout: 8000, windowsHide: true }, (err, out) => {
-        if (err) return resolve(null);
-        try { resolve(JSON.parse(out)[0] || null); } catch { resolve(null); }
-      }));
-  }
-  res.json({ pr });
+  const { pr, canCreate, title } = await prState();
+  res.json({ pr, canCreate, title });
+}));
+
+app.post('/api/git/pr', wrap(async (req, res) => {
+  needRepo();
+  const title = String(req.body.title || '').trim(), body = String(req.body.body || '').trim();
+  if (!title || /[\r\n]/.test(title) || title.length > 200) throw httpErr(400, 'Give the pull request a one-line title, up to 200 characters.');
+  if (body.length > 20000) throw httpErr(400, 'The description is too long.');
+  const { pr, canCreate, st, tok } = await prState();
+  if (pr && pr.state === 'OPEN') throw httpErr(409, `Pull request #${pr.number} is already open for this branch. New commits you push are added to it.`);
+  if (st.changes.length || st.remote.ahead) throw httpErr(400, 'Commit and push everything first, so the pull request includes it.');
+  if (!canCreate) throw httpErr(400, tok ? 'This branch has nothing new to propose.' : 'Push a feature branch first, and sign in to GitHub.');
+  res.status(201).json({ pr: await GitHub.create(tok, st.remote.web, { branch: st.branch, base: st.remote.base, title, body }) });
 }));
 
 // ---------- settings ----------

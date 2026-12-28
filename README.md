@@ -104,7 +104,7 @@ The chip in the header shows the current branch, the number of changed files and
 - **Check GitHub** runs `git fetch --prune`, so the status below it is current. **Pull updates** appears when your branch is behind and fast-forwards only.
 - **Update from main** is for after you merge a pull request on GitHub: it switches to `main` and downloads the merged work (the Studio edits a local copy, so merged changes only appear after this). It refuses while you have uncommitted changes.
 - **Push branch** pushes the current feature branch to `origin`. It refuses on `main`/`master`, refuses while files are uncommitted, never forces, and tells you to run `gh auth login` if GitHub rejects your sign-in.
-- **Open pull request ↗** opens GitHub's compare page for the branch (or, if the GitHub CLI is signed in and a pull request exists, that pull request). Review and merge it there; the Studio does not merge.
+- **Open pull request** appears once the branch is pushed: check the title, add a description if you like, and the Studio opens it on GitHub. If one exists, you get a link to it instead. It uses the GitHub token (online) or the GitHub CLI's sign-in (`gh auth login`); with neither, the button links to GitHub's own form. Review and merge on GitHub; the Studio does not merge.
 - Commits on `main`/`master` are refused. Create a feature branch first, and check that your branch includes the newest `main` (the dialog says when it doesn't).
 
 ## Preview the site locally
@@ -130,7 +130,7 @@ The container runs as your own user (`STUDIO_UID`/`STUDIO_GID`, default 1000) so
 
 **Before you start** you need:
 1. A Google Cloud project with billing turned on (Google asks for a card even for free use).
-2. A GitHub **fine-grained** token (GitHub → Settings → Developer settings) for **only** the website repository, with **Contents: Read and write** and nothing else.
+2. A GitHub **fine-grained** token (GitHub → Settings → Developer settings) for **only** the website repository, with **Contents: Read and write** and **Pull requests: Read and write**, and nothing else.
 
 Then open [Cloud Shell](https://shell.cloud.google.com), a terminal in your browser, and run:
 

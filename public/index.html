@@ -168,7 +168,12 @@
         <button class="btn btn-primary" id="git-push" type="button">Push branch</button>
         <a class="btn btn-primary" id="git-pr" target="_blank" rel="noopener noreferrer" hidden>Open pull request ↗</a>
       </div>
-      <p class="small muted">Only feature branches are pushed, never main. Review and merge the pull request on GitHub.</p>
+      <div id="pr-form" class="pr-form" hidden>
+        <label class="field"><span>Pull request title</span><input id="pr-title" type="text" maxlength="200"></label>
+        <label class="field"><span>Description (optional)</span><textarea id="pr-body" rows="3"></textarea></label>
+        <div class="actions"><span class="spacer"></span><button class="btn btn-primary" id="pr-create" type="button">Open pull request</button></div>
+      </div>
+      <p class="small muted">Only feature branches are pushed, never main. Open the pull request here, then review and merge it on GitHub.</p>
     </div>
     <div class="actions">
       <span class="spacer"></span>

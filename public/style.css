@@ -440,6 +440,8 @@ a.btn-mini { text-decoration: none; display: inline-block; }
 .share h4 { margin: 0 0 .4rem; font: 600 .75rem var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--brass); }
 .share-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
 .share-row a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.pr-form { margin-top: .8rem; }
+.pr-form .actions { border-top: 0; margin-top: 0; padding-top: 0; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .site-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--teal); box-shadow: 0 0 8px var(--teal); }
 .site-status { font: 600 .9rem var(--body); margin: .4rem 0; }

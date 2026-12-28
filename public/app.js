@@ -1402,12 +1402,12 @@
 
   // ---------- share on GitHub ----------
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  let prInfo = null;
+  let prFor = null; // the branch the pull request form was filled in for
   async function fillShare() {
     const g = state.git; if (!g || !g.remote) return;
     const r = g.remote, sync = $('#git-sync'), pr = $('#git-pr');
     const pull = $('#git-pull'), push = $('#git-push');
-    pr.hidden = true; pull.hidden = true;
+    pr.hidden = true; pull.hidden = true; $('#pr-form').hidden = true;
     if (!r.web) { sync.textContent = 'This site folder has no GitHub remote called origin.'; push.disabled = true; return; }
     const notes = [];
     if (g.protected) {
@@ -1431,9 +1431,15 @@
       pr.href = `${r.web}/compare/${encodeURIComponent(base)}...${g.branch.split('/').map(encodeURIComponent).join('/')}?expand=1`;
       pr.textContent = 'Open pull request ↗'; pr.hidden = false;
       try {
-        prInfo = (await api('/api/git/pr')).pr;
-        if (prInfo && state.git === g) { pr.href = prInfo.url; pr.textContent = prInfo.state === 'MERGED' ? 'Pull request merged ↗' : `Review pull request #${prInfo.number} ↗`; }
-      } catch { /* the compare link still works */ }
+        const d = await api('/api/git/pr');
+        if (state.git !== g) return;
+        if (d.pr) { pr.href = d.pr.url; pr.textContent = { MERGED: `Pull request #${d.pr.number} merged ↗`, CLOSED: `Pull request #${d.pr.number} closed ↗` }[d.pr.state] || `Review pull request #${d.pr.number} ↗`; }
+        if (d.canCreate) {
+          if (!d.pr) pr.hidden = true;
+          if (prFor !== g.branch) { prFor = g.branch; $('#pr-title').value = d.title; $('#pr-body').value = ''; }
+          $('#pr-form').hidden = !!g.changes.length;
+        }
+      } catch (e) { sync.textContent += ` Could not check for a pull request: ${e.message}`; /* the link to GitHub still works */ }
     }
   }
   async function shareAction(btn, path, ok) {
@@ -1445,6 +1451,15 @@
     } catch (e) { toast(e.message, true); }
     finally { btn.textContent = label; fillShare(); }
   }
+  $('#pr-create').addEventListener('click', async e => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try {
+      const { pr } = await api('/api/git/pr', json('POST', { title: $('#pr-title').value, body: $('#pr-body').value }));
+      prFor = null; toast(`Opened pull request #${pr.number}.`);
+      await fillShare();
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
+  });
   $('#git-fetch').addEventListener('click', e => shareAction(e.currentTarget, '/api/git/fetch', 'Checked GitHub.'));
   $('#git-main').addEventListener('click', async e => {
     await shareAction(e.currentTarget, '/api/git/sync-main', 'Switched to main and pulled the latest.');

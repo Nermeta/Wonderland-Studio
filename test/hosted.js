@@ -11,9 +11,16 @@ fs.writeFileSync(path.join(origin, '_book-reviews', 'one.md'), '---\ntitle: "One
 g(['init', '-q', '-b', 'main'], origin); g(['add', '.'], origin); g(['commit', '-qm', 'x'], origin);
 
 const good = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), bad = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-const realFetch = global.fetch;
-global.fetch = (url, o) => (String(url).startsWith('https://www.gstatic.com/iap/')
-  ? Promise.resolve(new Response(JSON.stringify({ keys: [{ ...good.publicKey.export({ format: 'jwk' }), kid: 'k' }] }))) : realFetch(url, o));
+const realFetch = global.fetch, gh = { pulls: [], status: 200, seen: [] };
+const github = (url, o) => {
+  gh.seen.push({ url, auth: o.headers.Authorization });
+  if (gh.status !== 200) return new Response('{"message":"no"}', { status: gh.status });
+  if (o.method === 'GET') return new Response(JSON.stringify(gh.pulls));
+  const b = JSON.parse(o.body), p = { number: 7, html_url: 'https://github.com/o/r/pull/7', title: b.title, state: 'open', merged_at: null, head: { sha: g(['rev-parse', b.head], origin).trim() }, sent: b };
+  gh.pulls = [p]; return new Response(JSON.stringify(p), { status: 201 });
+};
+global.fetch = (url, o) => (String(url).startsWith('https://api.github.com/') ? Promise.resolve(github(url, o)) : (String(url).startsWith('https://www.gstatic.com/iap/')
+  ? Promise.resolve(new Response(JSON.stringify({ keys: [{ ...good.publicKey.export({ format: 'jwk' }), kid: 'k' }] }))) : realFetch(url, o)));
 const now = Math.floor(Date.now() / 1000), b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const token = (claims = {}, { key = good.privateKey, head = {} } = {}) => {
   const d = `${b64({ alg: 'ES256', kid: 'k', ...head })}.${b64({ iss: 'https://cloud.google.com/iap', aud: AUD, iat: now, exp: now + 600, email: 'me@example.com', ...claims })}`;
@@ -71,6 +78,31 @@ const app = require('../server');
   assert.ok(!fs.readFileSync(path.join(env.JEKYLL_REPO, '.git', 'config'), 'utf8').includes('tok-123'));
   assert.strictEqual((await call('/api/quit', { method: 'POST', body: {} })).status, 400);
   assert.strictEqual((await call('/api/site/start', { method: 'POST', body: {} })).status, 400);
+
+  // pull requests: a github.com address that really goes to the throwaway site
+  const site = env.JEKYLL_REPO, post = (p, body = {}) => call(p, { method: 'POST', body });
+  g(['remote', 'set-url', 'origin', 'https://github.com/o/r'], site); g(['config', `url.${origin}.insteadOf`, 'https://github.com/o/r'], site);
+  g(['config', 'user.name', 't'], site); g(['config', 'user.email', 't@example.com'], site);
+  assert.strictEqual((await call('/api/git/pr')).body.canCreate, false, 'not pushed yet');
+  const commitAll = async message => { const paths = (await call('/api/git')).body.changes.map(x => x.path); assert.strictEqual((await post('/api/git/commit', { message, paths })).status, 200); };
+  await commitAll('Add reviews');
+  assert.strictEqual((await post('/api/git/push')).status, 200);
+  let d = (await call('/api/git/pr')).body;
+  assert.deepStrictEqual([d.pr, d.canCreate, d.title], [null, true, 'Add reviews']);
+  assert.strictEqual((await post('/api/git/pr', { title: ' ' })).status, 400);
+  gh.status = 403; assert.match((await post('/api/git/pr', { title: 'T' })).body.error, /Pull requests: Read and write/); gh.status = 200;
+  const pr = await post('/api/git/pr', { title: 'My reviews', body: 'Why' });
+  assert.strictEqual(pr.status, 201, JSON.stringify(pr.body)); assert.strictEqual(pr.body.pr.number, 7);
+  assert.deepStrictEqual(gh.pulls[0].sent, { title: 'My reviews', body: 'Why', head: 'studio/a', base: 'main' });
+  assert.ok(gh.seen.every(x => x.auth === 'Bearer tok-123' && x.url.startsWith('https://api.github.com/repos/o/r/pulls')));
+  assert.strictEqual((await post('/api/git/pr', { title: 'Again' })).status, 409);
+  gh.pulls[0].merged_at = 'x'; gh.pulls[0].state = 'closed';
+  d = (await call('/api/git/pr')).body; assert.deepStrictEqual([d.pr.state, d.canCreate], ['MERGED', false]);
+  await post('/api/c/library', { values: { title: 'Five' } });
+  await commitAll('Add five');
+  assert.match((await post('/api/git/pr', { title: 'Five' })).body.error, /push everything first/);
+  await post('/api/git/push'); assert.strictEqual((await call('/api/git/pr')).body.canCreate, true, 'new commits after a merge can go in a new one');
+  assert.ok(!JSON.stringify((await call('/api/settings')).body).includes('tok-123'));
 
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log('online mode tests passed');
