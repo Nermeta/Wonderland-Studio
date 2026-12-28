@@ -13,13 +13,21 @@ g(['init', '-q', '-b', 'main'], origin); g(['add', '.'], origin); g(['commit', '
 const good = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), bad = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const realFetch = global.fetch, gh = { pulls: [], status: 200, seen: [] };
 const github = (url, o) => {
+  if (gh.token) return gh.token(url, o); // while testing a new token
   gh.seen.push({ url, auth: o.headers.Authorization });
   if (gh.status !== 200) return new Response('{"message":"no"}', { status: gh.status });
   if (o.method === 'GET') return new Response(JSON.stringify(gh.pulls));
   const b = JSON.parse(o.body), p = { number: 7, html_url: 'https://github.com/o/r/pull/7', title: b.title, state: 'open', merged_at: null, head: { sha: g(['rev-parse', b.head], origin).trim() }, sent: b };
   gh.pulls = [p]; return new Response(JSON.stringify(p), { status: 201 });
 };
-global.fetch = (url, o) => (String(url).startsWith('https://api.github.com/') ? Promise.resolve(github(url, o)) : (String(url).startsWith('https://www.gstatic.com/iap/')
+const vault = { ok: true, saved: [] };
+const google = (url, o) => {
+  if (url.startsWith('http://metadata.google.internal/')) return new Response('{"access_token":"g"}');
+  if (!vault.ok) return new Response('{}', { status: 403 });
+  assert.strictEqual(url, 'https://secretmanager.googleapis.com/v1/projects/1/secrets/t:addVersion'); assert.strictEqual(o.headers.Authorization, 'Bearer g');
+  vault.saved.push(Buffer.from(JSON.parse(o.body).payload.data, 'base64').toString()); return new Response('{}');
+};
+global.fetch = (url, o) => (/^http:\/\/metadata|^https:\/\/secretmanager/.test(url) ? Promise.resolve(google(url, o)) : String(url).startsWith('https://api.github.com/') ? Promise.resolve(github(url, o)) : (String(url).startsWith('https://www.gstatic.com/iap/')
   ? Promise.resolve(new Response(JSON.stringify({ keys: [{ ...good.publicKey.export({ format: 'jwk' }), kid: 'k' }] }))) : realFetch(url, o)));
 const now = Math.floor(Date.now() / 1000), b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const token = (claims = {}, { key = good.privateKey, head = {} } = {}) => {
@@ -27,10 +35,10 @@ const token = (claims = {}, { key = good.privateKey, head = {} } = {}) => {
   return `${d}.${crypto.sign('sha256', Buffer.from(d), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 };
 
-const env = { STUDIO_HOSTED: '1', STUDIO_IAP_AUDIENCE: AUD, STUDIO_ALLOWED_EMAILS: 'Me@example.com', STUDIO_STATE_DIR: state, SITE_REMOTE: origin,
+const env = { STUDIO_HOSTED: '1', STUDIO_IAP_AUDIENCE: AUD, STUDIO_ALLOWED_EMAILS: 'Me@example.com', STUDIO_STATE_DIR: state, STUDIO_TOKEN_SECRET: 'projects/1/secrets/t', SITE_REMOTE: origin,
   JEKYLL_REPO: path.join(tmp, 'site'), STUDIO_CONFIG: path.join(state, 'config.json'), STUDIO_TEMPLATES: path.join(state, 'templates.json'), GITHUB_TOKEN: 'tok-123' };
 const H = require('../lib/hosted');
-for (const k of ['STUDIO_IAP_AUDIENCE', 'STUDIO_ALLOWED_EMAILS', 'STUDIO_STATE_DIR']) assert.throws(() => H.settings({ ...env, [k]: '' }), new RegExp(k), 'refuses to start without ' + k);
+for (const k of ['STUDIO_IAP_AUDIENCE', 'STUDIO_ALLOWED_EMAILS', 'STUDIO_STATE_DIR', 'STUDIO_TOKEN_SECRET']) assert.throws(() => H.settings({ ...env, [k]: '' }), new RegExp(k), 'refuses to start without ' + k);
 Object.assign(process.env, env);
 const app = require('../server');
 
@@ -102,6 +110,24 @@ const app = require('../server');
   await commitAll('Add five');
   assert.match((await post('/api/git/pr', { title: 'Five' })).body.error, /push everything first/);
   await post('/api/git/push'); assert.strictEqual((await call('/api/git/pr')).body.canCreate, true, 'new commits after a merge can go in a new one');
+  // a new token is tested, then stored, then used; a bad one changes nothing
+  const NEW = 'github_pat_' + 'a'.repeat(40), put = (token = NEW) => call('/api/settings/github-token', { method: 'PUT', body: { token } });
+  let can = { refs: 422, pulls: 422 };
+  gh.token = (url, o) => (o.method === 'GET' ? new Response('{}', { headers: { 'github-authentication-token-expiration': '2027-03-28 16:00:00 UTC' } })
+    : new Response('{}', { status: url.endsWith('/git/refs') ? can.refs : can.pulls }));
+  const info = (await call('/api/settings/github-token')).body;
+  assert.strictEqual(info.expires, '2027-03-28'); assert.strictEqual(info.ok, true);
+  const q = new URL(info.link).searchParams; assert.deepStrictEqual([q.get('target_name'), q.get('contents'), q.get('pull_requests')], ['o', 'write', 'write']);
+  assert.ok(q.get('name').length <= 40);
+  assert.strictEqual((await put('ghp_x')).status, 400);
+  can = { refs: 403, pulls: 422 }; assert.match((await put()).body.error, /Contents: Read and write/);
+  can = { refs: 422, pulls: 403 }; assert.match((await put()).body.error, /Pull requests: Read and write/);
+  can = { refs: 401, pulls: 401 }; assert.match((await put()).body.error, /does not recognise/);
+  can = { refs: 422, pulls: 422 }; vault.ok = false; assert.match((await put()).body.error, /old one is still in use/);
+  assert.strictEqual(process.env.GITHUB_TOKEN, 'tok-123'); assert.deepStrictEqual(vault.saved, []);
+  vault.ok = true; const ok = await put(); assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepStrictEqual(vault.saved, [NEW]); assert.strictEqual(process.env.GITHUB_TOKEN, NEW); assert.ok(!JSON.stringify(ok.body).includes(NEW));
+
   assert.ok(!JSON.stringify((await call('/api/settings')).body).includes('tok-123'));
 
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });

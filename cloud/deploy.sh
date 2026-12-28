@@ -51,12 +51,23 @@ retry gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="ser
 
 gcloud secrets describe "$SECRET" >/dev/null 2>&1 || gcloud secrets create "$SECRET" --replication-policy=automatic
 if [ -n "$NEW_TOKEN" ] || ! gcloud secrets versions describe latest --secret="$SECRET" >/dev/null 2>&1; then
+  cat <<TXT
+
+Make the token here. The page opens filled in; you only choose
+"Only select repositories" -> nermeta.github.io, then Generate token:
+
+https://github.com/settings/personal-access-tokens/new?name=Wonderland+Studio+$(date +%F)&target_name=Nermeta&expires_in=90&contents=write&pull_requests=write
+
+TXT
   read -rsp "Paste the GitHub token (it will not show): " TOKEN; echo
   [ -n "$TOKEN" ] || { echo "No token given." >&2; exit 1; }
   printf %s "$TOKEN" | gcloud secrets versions add "$SECRET" --data-file=-
   unset TOKEN
 fi
 retry gcloud secrets add-iam-policy-binding "$SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null
+
+# Lets Settings -> GitHub save a replacement token.
+retry gcloud secrets add-iam-policy-binding "$SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.secretVersionAdder >/dev/null
 
 # New projects do not let Cloud Run build from source until its build account has this role.
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$NUMBER-compute@developer.gserviceaccount.com" \
@@ -71,7 +82,7 @@ gcloud run deploy "$SERVICE" --source=. --region="$REGION" --no-allow-unauthenti
   --clear-volumes --clear-volume-mounts \
   --add-volume="name=state,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" --add-volume-mount="volume=state,mount-path=/state" \
   --set-secrets="GITHUB_TOKEN=$SECRET:latest" \
-  --set-env-vars="^|^STUDIO_HOSTED=1|STUDIO_STATE_DIR=/state|STUDIO_CONFIG=/state/config.json|STUDIO_TEMPLATES=/state/templates.json|JEKYLL_REPO=/tmp/site|STUDIO_IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE|STUDIO_ALLOWED_EMAILS=$ALLOWED_EMAILS|GIT_AUTHOR_NAME=$GIT_NAME|GIT_AUTHOR_EMAIL=$GIT_EMAIL|GIT_COMMITTER_NAME=$GIT_NAME|GIT_COMMITTER_EMAIL=$GIT_EMAIL"
+  --set-env-vars="^|^STUDIO_HOSTED=1|STUDIO_STATE_DIR=/state|STUDIO_CONFIG=/state/config.json|STUDIO_TEMPLATES=/state/templates.json|JEKYLL_REPO=/tmp/site|STUDIO_IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE|STUDIO_TOKEN_SECRET=projects/$NUMBER/secrets/$SECRET|STUDIO_ALLOWED_EMAILS=$ALLOWED_EMAILS|GIT_AUTHOR_NAME=$GIT_NAME|GIT_AUTHOR_EMAIL=$GIT_EMAIL|GIT_COMMITTER_NAME=$GIT_NAME|GIT_COMMITTER_EMAIL=$GIT_EMAIL"
 
 say "Letting you in"
 gcloud beta services identity create --service=iap.googleapis.com >/dev/null

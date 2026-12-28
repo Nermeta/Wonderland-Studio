@@ -607,7 +607,7 @@ app.post('/api/git/commit', wrap(async (req, res) => {
 
 // Sharing: fetch, push the feature branch, fast-forward pull, find the pull request.
 const authHint = m => /Authentication|could not read Username|Permission denied|denied|403/i.test(m)
-  ? m + (Hosted ? ' (The GitHub token is missing, expired or lacks access. Run cloud/deploy.sh --new-token to replace it.)' : ' (Sign in once in your terminal with “gh auth login”, then try again.)') : m;
+  ? m + (Hosted ? ' (The GitHub token is missing, expired or lacks access. Replace it under Settings → GitHub.)' : ' (Sign in once in your terminal with “gh auth login”, then try again.)') : m;
 
 app.post('/api/git/fetch', wrap(async (req, res) => {
   needRepo();
@@ -762,6 +762,23 @@ app.post('/api/settings/test-key', wrap(async (req, res) => {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw httpErr(400, `The API rejected this key${j.error && j.error.message ? ': ' + j.error.message : ` (${r.status})`}.`);
   res.json({ ok: true, models: (j.data || []).map(m => m.id) });
+}));
+
+// ---------- the online Studio's GitHub token (write-only, like the API key) ----------
+const siteWeb = async () => (await remoteInfo(null)).web;
+app.get('/api/settings/github-token', wrap(async (req, res) => {
+  if (!Hosted) throw httpErr(404, 'Only the online Studio keeps a GitHub token.');
+  const web = await siteWeb();
+  res.json({ ...(await GitHub.status(process.env.GITHUB_TOKEN, web)), link: GitHub.newTokenLink(web), repo: web.split('/').pop() });
+}));
+app.put('/api/settings/github-token', wrap(async (req, res) => {
+  if (!Hosted) throw httpErr(404, 'Only the online Studio keeps a GitHub token.');
+  const tok = String((req.body || {}).token || '').trim();
+  if (!/^github_pat_\w{20,300}$/.test(tok)) throw httpErr(400, 'That is not a fine-grained GitHub token. They start with github_pat_.');
+  const web = await siteWeb();
+  await GitHub.check(tok, web);
+  await GitHub.keep(tok, hostedCfg.tokenSecret);
+  res.json(await GitHub.status(tok, web).catch(() => ({ ok: true, expires: null })));
 }));
 
 // ---------- quit (so the desktop shortcut's window can be closed from the browser) ----------

@@ -1332,6 +1332,27 @@
     row(g3, 'Preview port', ptb, 'Where “Preview” serves the site. Applies the next time you start it.');
 
 
+    // GitHub token (online only: on your own computer git uses your own sign-in)
+    if (s.info.hosted) {
+      const g6 = group('GitHub', 'The token that lets the online Studio push branches and open pull requests.');
+      const tokIn = input('password', '', 'github_pat_…');
+      const link = el('a', 'btn', '1. Make a token on GitHub ↗'); link.target = '_blank'; link.rel = 'noopener noreferrer';
+      const sv = el('button', 'btn btn-primary', '2. Save token'); sv.type = 'button';
+      const box = el('div', 'st-inline'); box.append(link, tokIn, sv);
+      const r6 = row(g6, 'New token', box, 'Checking the current token…'), note = r6.querySelector('small');
+      const paint = t => { note.textContent = tokenNote(t); };
+      api('/api/settings/github-token').then(t => {
+        link.href = t.link; paint(t);
+        r6.querySelector('.st-control').appendChild(el('small', 'hint', `The GitHub page opens filled in. Choose <b>Only select repositories</b> → <b>${esc(t.repo)}</b>, press <b>Generate token</b>, copy it, then paste it here. It is tested before it replaces the old one.`));
+      }).catch(e => { note.textContent = e.message; });
+      sv.addEventListener('click', async () => {
+        if (!tokIn.value.trim()) return toast('Paste the new token first.', true);
+        sv.disabled = true; sv.textContent = 'Testing…';
+        try { const t = await api('/api/settings/github-token', json('PUT', { token: tokIn.value.trim() })); tokIn.value = ''; paint(t); $('#banner').hidden = true; toast('New token saved. You can delete the old one on GitHub.'); }
+        catch (e) { toast(e.message, true); } finally { sv.disabled = false; sv.textContent = '2. Save token'; }
+      });
+    }
+
     // Website (writes to the site's own files)
     const g5 = group('Website', 'These edit files inside your site folder (_config.yml and assets/js/chat.js). They show up as changed files in the git panel, so commit and push them like any other edit.');
     const wsBox = el('div'); g5.appendChild(wsBox);
@@ -1390,6 +1411,16 @@
     quit.addEventListener('click', quitStudio);
     g4.appendChild(quit);
     g4.appendChild(el('p', 'small muted', 'The site folder and Studio port are set in config.json (or JEKYLL_REPO and PORT) and need a restart to change.'));
+  }
+
+  const daysLeft = t => (t.expires ? Math.ceil((new Date(t.expires) - Date.now()) / 864e5) : Infinity);
+  const tokenNote = t => (!t.ok ? 'The current token has stopped working. Make a new one.' : t.expires ? `The current token works until ${t.expires}.` : 'The current token works.');
+  /** Say so before the token runs out, not when a push fails. */
+  async function warnToken() {
+    const t = await api('/api/settings/github-token').catch(() => null);
+    if (!t || (t.ok && daysLeft(t) > 14)) return;
+    const b = $('#banner'); b.hidden = false; b.textContent = tokenNote(t) + ' ';
+    const go = el('button', 'linkish', 'Replace it in Settings'); go.type = 'button'; go.addEventListener('click', openSettings); b.appendChild(go);
   }
 
   async function quitStudio() {
@@ -1497,7 +1528,7 @@
     try {
       state.schema = await api('/api/schema');
       await loadSettings();
-      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; $('#site-chip').hidden = true; }
+      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; $('#site-chip').hidden = true; warnToken(); }
       if (!state.schema.repoExists) {
         const b = $('#banner'); b.hidden = false;
         b.innerHTML = `The Jekyll repo wasn't found at <code>${esc(state.schema.repo)}</code>. Set <code>JEKYLL_REPO</code> or copy <code>config.example.json</code> to <code>config.json</code>, then restart.`;
