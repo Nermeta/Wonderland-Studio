@@ -94,6 +94,15 @@ const app = require('../server');
   assert.strictEqual(r.items.find(i => i.path.endsWith('b.png')).with, '_certifications/c.md');
   r = await ok('/api/publish', { paths: ['_certifications/c.md'], title: 'C' }); assert.match(g(['ls-tree', '-r', '--name-only', r.branch], origin), /badges\/b\.png/);
 
+  // one step: publish and go live; if GitHub will not merge, the page waits and can be retried
+  put(site, R('six'), page('six', 'Six')); await mark(true, 'six');
+  r = await ok('/api/publish', { paths: [R('six')], title: 'Six', live: true });
+  assert.strictEqual(r.live, true); assert.ok(!('six' in states(r))); assert.match(live('six'), /Six/); assert.ok(!/six/.test(g(['branch'], origin)));
+  put(site, R('six'), page('six', 'Six again')); await mark(true, 'six'); gh.busy = 99;
+  r = await ok('/api/publish', { paths: [R('six')], title: 'Six again', live: true });
+  assert.strictEqual(r.live, false); assert.match(r.warning, /Not live yet/); assert.strictEqual(states(r).six, 'waiting'); assert.ok(!/again/.test(live('six')));
+  gh.busy = 0; r = await ok('/api/publish/live', { branch: r.pending.find(p => p.title === 'Six again').branch }); assert.match(live('six'), /Six again/);
+
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log('publishing tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

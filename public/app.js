@@ -866,7 +866,7 @@
     const label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
     try {
       const r = await api('/api/publish' + path, json('POST', body));
-      await refreshPublish(r); showPubNote(r.warning || r.note); if (done) toast(done);
+      await refreshPublish(r); showPubNote(r.warning || r.note); if (r.live === false) toast('Not live yet. See the note above.', true); else if (done) toast(done);
       await loadList(); refreshGit();
     } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
   }
@@ -884,10 +884,10 @@
     const own = p.items.filter(i => !i.with);
 
     for (const job of p.pending) {
-      const s = section('Waiting to go live', '');
+      const s = section('Not live yet', 'These are on GitHub but not on your website.');
       const box = el('div', 'pub-job', `<div class="t">${esc(job.title)}</div>`);
       const row = el('div', 'share-row');
-      if (job.number) row.appendChild(button('Put it live', 'btn btn-primary', b => { if (confirm(`Put “${job.title}” on your live website?`)) pubAction(b, '/live', { branch: job.branch }, 'Done. The website updates in a few minutes.'); }));
+      if (job.number) row.appendChild(button('Try again', 'btn btn-primary', b => { if (confirm(`Publish “${job.title}” to your website?`)) pubAction(b, '/live', { branch: job.branch }, 'Done. The website updates in a few minutes.'); }));
       const a = el('a', 'btn', job.number ? `Review #${job.number} ↗` : 'Finish on GitHub ↗'); a.href = job.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
       row.append(a, button('Take back', 'btn', b => pubAction(b, '/take-back', { branch: job.branch }, 'Taken back. Nothing went live.')));
       box.appendChild(row); s.appendChild(box);
@@ -901,7 +901,10 @@
       const title = el('input'); title.type = 'text'; title.maxLength = 100; title.value = pubTitle(ready);
       const f = el('label', 'field', '<span>What are you publishing?</span>'); f.appendChild(title);
       const bar = el('div', 'share-row');
-      bar.appendChild(button(ready.length === 1 ? 'Publish 1 page' : `Publish ${ready.length} pages`, 'btn btn-primary', b => pubAction(b, '', { paths: ready.map(i => i.path), title: title.value }, 'Sent to GitHub. Put it live when you are happy with it.')));
+      bar.appendChild(button('Publish to website', 'btn btn-primary', b => {
+        if (!title.value.trim()) return toast('Say what you are publishing first.', true);
+        if (confirm(`Publish to your live website?\n\n${ready.map(i => `• ${i.title} (${i.change})`).join('\n')}`)) pubAction(b, '', { paths: ready.map(i => i.path), title: title.value, live: true }, 'Published. The website updates in a few minutes.');
+      }));
       r.append(ul, f, bar);
     }
 

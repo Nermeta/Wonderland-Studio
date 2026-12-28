@@ -97,11 +97,11 @@ Saving never rewrites a whole header. Front matter is split into per-key blocks 
 
 `npm test` runs the unit tests (tags, credentials, auto-fill, settings, site values, templates, the shortcut script), then copies your site to a temp folder, does a no-op save on every file, and fails if one byte differs.
 
-## Publishing: draft → ready → live
+## Publishing: draft → ready → website
 
 - **Save draft** keeps a page in the Studio only. **Save as ready** saves it and marks it finished. Editing a ready page makes it a draft again until you mark it ready.
-- **Publish** (header) lists what is ready, what is a draft, and what is waiting. **Publish pages** sends only the ready ones to GitHub, on a new branch with a pull request. Drafts are never sent, and a new badge picture goes along with its emblem.
-- **Put it live** merges that pull request after you confirm, which updates the website. **Review** opens it on GitHub first (merging there works too), and **Take back** closes it and returns the pages to ready.
+- **Publish** (header) lists what is ready and what is a draft. **Publish to website** asks you to confirm, then puts only the ready pages on your live site. Drafts are never sent, and a new badge picture goes along with its emblem.
+- Behind that button the Studio makes a branch and a pull request and merges it, so each publish is recorded on GitHub and can be undone there with **Revert**. If GitHub will not merge it, the pages are listed as **Not live yet**: **Try again**, **Review** on GitHub, or **Take back** to return them to ready.
 - If a page was also changed on GitHub, the Studio stops and says so instead of overwriting either version.
 
 It works from `main` with no branches to manage. It needs the GitHub token (online) or the GitHub CLI's sign-in. The git panel below is still there for doing things by hand.

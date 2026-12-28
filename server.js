@@ -712,7 +712,7 @@ app.get('/api/publish', publishing(() => Publish.view()));
 app.post('/api/publish', publishing(b => {
   const title = String(b.title || '').trim();
   if (!title || /[\r\n]/.test(title) || title.length > 100) throw httpErr(400, 'Say in one line, up to 100 characters, what you are publishing.');
-  return Publish.publish(strings(b.paths), title);
+  return (b.live ? Publish.publishLive : Publish.publish)(strings(b.paths), title);
 }));
 app.post('/api/publish/ready', publishing(b => Publish.mark(strings(b.paths), !!b.ready)));
 app.post('/api/publish/refresh', publishing(() => Publish.refresh()));
