@@ -148,7 +148,9 @@ git clone https://github.com/Nermeta/Wonderland-Studio && cd Wonderland-Studio
 bash cloud/deploy.sh YOUR_PROJECT_ID
 ```
 
-It shows a link that opens GitHub's token page already filled in, asks for the token (hidden as you paste) and prints the address when done. Run it again to update the Studio after changing its code; `--new-token` replaces the GitHub token.
+It shows a link that opens GitHub's token page already filled in, asks for the token (hidden as you paste) and prints the address when done. `bash cloud/deploy.sh --new-token` replaces the GitHub token.
+
+**To update:** `bash ~/Wonderland-Studio/cloud/update.sh`. It gets the newest code and puts it online, reusing your project, name, email and token.
 
 **When the token expires:** the Studio warns you two weeks ahead. Go to **Settings → GitHub**, press **Make a token on GitHub**, choose the website repository, and paste the result. It is tested before it replaces the old one.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Put Wonderland Studio on Google Cloud Run, behind Google sign-in. Safe to run again (that updates it).
 #   bash cloud/deploy.sh PROJECT_ID [--new-token]
+# Later runs reuse the project, name, email and token from the last one.
 # Optional environment: REGION, ALLOWED_EMAILS (comma-separated), GIT_NAME, GIT_EMAIL
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,6 +14,8 @@ for a in "$@"; do
     *) PROJECT="$a" ;;
   esac
 done
+LAST_PROJECT="$(git rev-parse --git-path studio-project 2>/dev/null || echo .studio-project)"
+[ -n "$PROJECT" ] || [ ! -s "$LAST_PROJECT" ] || PROJECT="$(cat "$LAST_PROJECT")"
 PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
 [ -n "$PROJECT" ] || { echo "Usage: bash cloud/deploy.sh PROJECT_ID" >&2; exit 1; }
 
@@ -27,7 +30,17 @@ retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; sleep $((n * 4)); do
 
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 ME="$(gcloud config get-value account 2>/dev/null)"
-ALLOWED_EMAILS="${ALLOWED_EMAILS:-$ME}"
+# What the Studio already online was set up with, so an update asks nothing.
+RUNNING="$(gcloud run services describe "$SERVICE" --region="$REGION" --format=json 2>/dev/null || true)"
+saved() {
+  printf %s "$RUNNING" | python3 -c '
+import json, sys
+try: env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", [])
+except Exception: env = []
+print(next((e.get("value", "") for e in env if e.get("name") == sys.argv[1]), ""))' "$1"
+}
+ALLOWED_EMAILS="${ALLOWED_EMAILS:-$(saved STUDIO_ALLOWED_EMAILS)}"; ALLOWED_EMAILS="${ALLOWED_EMAILS:-$ME}"
+GIT_NAME="${GIT_NAME:-$(saved GIT_AUTHOR_NAME)}"; GIT_EMAIL="${GIT_EMAIL:-$(saved GIT_AUTHOR_EMAIL)}"
 [ -n "$ALLOWED_EMAILS" ] || { echo "Sign in first: gcloud auth login" >&2; exit 1; }
 if [ -z "${GIT_NAME:-}" ]; then read -rp "Name to put on your commits: " GIT_NAME; fi
 if [ -z "${GIT_EMAIL:-}" ]; then read -rp "Email to put on your commits (public on GitHub) [$ME]: " GIT_EMAIL; GIT_EMAIL="${GIT_EMAIL:-$ME}"; fi
@@ -99,6 +112,7 @@ echo '[{"name":"keep","action":{"type":"Keep"},"mostRecentVersions":{"keepCount"
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location="$REGION" --policy="$CLEANUP" --no-dry-run >/dev/null \
   || echo "Note: could not set up deletion of old builds; they may slowly use up free storage."
 
+printf %s "$PROJECT" > "$LAST_PROJECT"
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 if [ -n "$ORG" ]; then
   say "Done. Open $URL and sign in as $ALLOWED_EMAILS (access can take a few minutes to start working)."
