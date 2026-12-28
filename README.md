@@ -44,7 +44,7 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Library | `_book-reviews/` | Cover preview (local `assets/images/covers/<isbn>.jpg`, else Open Library by ISBN) and a **Look up ISBN** button that searches Open Library by title and author |
 | Emblems | `_certifications/` | **Certification** (badge art, shape picker with live display-case preview) and **Education** kinds |
 | Discoveries | `_deep-dives/` | |
-| Chronicles | `_learning-logs/` | **Skill** and **Session log** kinds (a session picks its parent from existing skills) |
+| Garden | `_learning-logs/` | **Skill** and **Session log** kinds (a session picks its parent from existing skills) |
 | Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use |
 | Field Notes | `_writeups/` | |
 
@@ -72,7 +72,7 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 - **Topic, category, domain:** the most common value among entries that share your tags, otherwise a value already used that is named in the title or tags.
 - **Platform and difficulty (Field Notes):** from the title (`HTB:`, `THM:`) and the box info table.
 - **Subjects, tools, tags:** your existing values that the entry names, plus any of its tags that are in that vocabulary.
-- **Audience:** the most common one in the collection. **Subject (Chronicles):** the title without “Study Log”.
+- **Audience:** the most common one in the collection. **Subject (Garden):** the title without “Study Log”.
 
 **Auto-fill with Claude** (needs an API key) also fills what rules can't, such as Difficulty and Outcome. Difficulty and Outcome must be one of the field's allowed options. It sends the entry's title, tags and body to the Claude API.
 
