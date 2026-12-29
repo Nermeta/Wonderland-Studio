@@ -25,6 +25,12 @@ const carrots = A.links('1 cup = 96 g', v); assert.deepStrictEqual(A.shows(carro
 const one = A.limit('1 serving'), berries = A.links('¼ cup', one); near(6 * berries.volume, 0.5, '2 tbsp is half a ¼ cup serving');
 near(15 * A.links('¼ cup = 30 g', one).weight, 0.5);
 
+assert.deepStrictEqual(A.whens('1 cup (custard: ½) (cream cheese: 3 tbsp)'), { info: '1 cup', ifs: [{ name: 'custard', amt: '½' }, { name: 'cream cheese', amt: '3 tbsp' }] });
+assert.deepStrictEqual(A.whens('1 cup (packed)'), { info: '1 cup (packed)', ifs: [] });
+for (const [a, b, c] of [['1 cup', '½', '½ cup'], ['1 cup, packed', '½', '½ cup, packed'], ['1½ cups', '½', '½ cup'], ['1 cup', '2', '2 cups'], ['1 cup', '2 tbsp', '2 tbsp'], ['1 cup mashed', '2 tbsp', '2 tbsp mashed'],
+  ['¼ to ⅓ cup', '¼', '¼ cup'], ['4 yolks', '2', '2 yolks'], ['1 cup + ½ cup', '1', '1 cup'], ['1 cup', '¼ to ½', '¼ to ½ cup'], ['1 cup', 'just a splash', 'just a splash'], ['', '½ cup', '½ cup'], ['to taste', '1 tsp', '1 tsp'], ['100 g', '50', '50 g']]) assert.strictEqual(A.swap(a, b), c);
+assert.ok(A.skipped('0') && A.skipped('none') && !A.skipped('½'));
+
 const total = x => x.reduce((a, b) => a + b, 0);
 assert.deepStrictEqual(A.share(v, [null]), [16]);
 assert.deepStrictEqual(A.share(v, [null, null]), [8, 8]);

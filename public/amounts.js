@@ -104,6 +104,26 @@
     return out.map(x => (x == null ? each + (spare-- > 0 ? by : 0) : x));
   }
 
-  const api = { read, limit, lead, write, links, shows, step, share, KIND };
+  /** "1 cup (custard: ½)" → { info: "1 cup", ifs: [{ name: "custard", amt: "½" }] }: another amount for when custard is picked. */
+  function whens(text) {
+    const ifs = [], info = String(text || '').replace(/\s*\(([^():]+):\s*([^():]+)\)/g, (all, name, amt) => { ifs.push({ name: name.trim(), amt: amt.trim() }); return ''; });
+    return { info: info.trim(), ifs };
+  }
+  const SPAN = `${NUM}(?:\\s*(?:${NAMES})(?![a-z])\\.?)?`, SPANS = `(?:(?:up to|at most)\\s+)?${SPAN}(?:\\s*(?:to|-|–|\\+)\\s*${SPAN})*`;
+  /** Puts one amount in place of another: ("1 cup, packed", "½") → "½ cup, packed". */
+  function swap(base, alt) {
+    const was = String(base || '').match(new RegExp(`^${SPANS}`, 'i')), to = String(alt || '').trim();
+    if (!was || !new RegExp(`^${SPANS}$`, 'i').test(to)) return to;
+    let rest = base.slice(was[0].length).trim(), unit = '';
+    if (!new RegExp(`(?:${NAMES})\\.?$`, 'i').test(to)) { // only a number: keep the unit it had
+      unit = (was[0].match(new RegExp(`(?:${NAMES})(?![a-z])`, 'gi')) || []).pop() || '';
+      const many = number(to.match(new RegExp(`${NUM}$`))[0]) > 1;
+      if (new RegExp(`^(?:cup|pint|quart|${COUNTS})s?$`, 'i').test(unit)) unit = unit.replace(/s$/i, '') + (many ? 's' : '');
+    }
+    return `${to}${unit ? ' ' + unit : ''}${rest ? (/^[,;.)]/.test(rest) ? '' : ' ') + rest : ''}`;
+  }
+  const skipped = amt => /^(?:0|none|skip|leave (?:it )?out)$/i.test(String(amt).trim());
+
+  const api = { whens, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
   if (typeof module !== 'undefined') module.exports = api; else root.Amounts = api;
 })(this);

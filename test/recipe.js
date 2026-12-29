@@ -93,4 +93,12 @@ assert.deepStrictEqual(f.steps.map(s => s.text), ['mix', 'chill overnight']);
 assert.strictEqual(f.steps[1].in[0].step, f.steps[0]);
 assert.strictEqual(f.notes, 'Overnight ideas');
 assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
+{ // an amount that depends on another box
+  const text = '~~~ choices\nOats: ½ cup (custard: ¼)\nBody (pick one)\n- Custard: 4 yolks (cook first)\nVeg (pick one)\n- Sweet potato purée: 1 cup (custard: ½) (cook first)\n- Kale\n~~~';
+  const n = R.parse(text), puree = n.rows[2].opts[0];
+  assert.strictEqual(R.write(n), text); assert.deepStrictEqual([puree.info, puree.prep, puree.ifs[0].amt, puree.ifs[0].opt.name], ['1 cup', 'cook', '½', 'Custard']);
+  n.rows[1].opts[0].name = 'Egg base'; assert.ok(R.write(n).includes('1 cup (Egg base: ½) (cook first)') && R.write(n).includes('Oats: ½ cup (Egg base: ¼)'), 'follows a rename');
+  assert.ok(/no box called “gelato”/.test(R.check(R.parse(text.replace('(custard: ½)', '(gelato: ½)'))).join(' ')));
+  const p = R.fromNotes('Body\n- Custard\nVeg\n- 1 cup sweet potato (custard: ½)'); assert.ok(R.write(p).includes('- Sweet potato: 1 cup (custard: ½)'), R.write(p));
+}
 console.log('recipe tests passed');
