@@ -142,4 +142,14 @@ assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1
   cc.x.name = 'Ricotta'; cc.x.flag = 'a --> b {{x}}'; assert.match(R.write(n), /Body \/ Ricotta: a - b x\n-->/); delete cc.x.flag; delete oats.x.flag; assert.ok(!/<!--/.test(R.write(n)));
 }
 assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup', '1 cup', '1 serving = 30 g', '1 cup = ', ''].map(R.typedWeight), [92, 92, 120, null, null, null, null]);
+{ // whole categories: moving one into a step that only happens sometimes
+  const base = '~~~ choices\nHow (pick one, optional, method)\n- Swirl\nBody (pick one)\n- Custard\nFlavors (pick any)\n- Mint\n- Berry\n~~~\n\n~~~ steps\n';
+  const make = steps => R.parse(base + steps + '\n~~~'), row = (n, name) => n.rows.find(r => r.name === name), step = (n, t) => n.steps.find(s => s.text === t);
+  let n = make('- fold (with Swirl)\n  - blend\n    - {Body}\n    - {Flavors}'); R.bringRow(n, step(n, 'fold'), row(n, 'Flavors'));
+  assert.match(R.write(n), /- fold \(with Swirl\)\n  - blend\n    - \{Body\}\n    - \{Flavors\} \(without Swirl\)\n  - \{Flavors\}\n/); assert.strictEqual(R.rowFrom(n, step(n, 'fold'), row(n, 'Flavors')), null);
+  n = make('- blend\n  - simmer (with any Flavors)\n    - sugar\n  - {Body}\n  - {Flavors}'); assert.strictEqual(step(n, 'simmer').when[0].opt, null); R.bringRow(n, step(n, 'simmer'), row(n, 'Flavors'));
+  assert.match(R.write(n), /- simmer \(with any Flavors\)\n    - sugar\n    - \{Flavors\}\n  - \{Body\}\n~~~/, 'moved: a skipped step hands it on');
+  n = make('- blend\n  - {Body}\n  - {Flavors}'); row(n, 'Flavors').flag = 'simmer first'; const f = R.flagged(R.parse(R.write(n)))[0]; assert.deepStrictEqual([f.x.name, f.x === f.row], ['Flavors', true]);
+  const s = R.giveStep(n, R.flagged(n)[0]); s.in.push({ text: 'sugar' }); assert.strictEqual(R.ownStep(n, R.flagged(n)[0]), s); assert.match(R.write(n), /- blend\n  - \{Body\}\n  - simmer\n    - \{Flavors\}\n    - sugar\n/);
+}
 console.log('recipe tests passed');

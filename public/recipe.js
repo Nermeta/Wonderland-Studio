@@ -41,11 +41,11 @@
   // ----- reminders to yourself, flag = "" or a few words: kept in a comment, so the page never shows them -----
   const MEMO = /^<!-- remember *\n([\s\S]*?)^-->[ \t]*(?:\n|$)/m;
   const memoText = s => String(s || '').replace(/[{}<>]/g, '').replace(/-{2,}/g, '-').replace(/\s+/g, ' ').trim();
-  const flaggable = rows => rows.filter(r => !r.method).flatMap(r => (r.rule === 'always' ? [{ row: r, x: r }] : r.opts.map(o => ({ row: r, x: o })))).filter(f => f.x.name.trim());
+  const flaggable = rows => rows.filter(r => !r.method).flatMap(r => [{ row: r, x: r }, ...(r.rule === 'always' ? [] : r.opts.map(o => ({ row: r, x: o })))]).filter(f => f.x.name.trim());
   const memoName = f => (f.x === f.row ? '' : memoText(f.row.name).replace(/:/g, '') + ' / ') + memoText(f.x.name).replace(/:/g, '');
   const flagged = m => flaggable(m.rows).filter(f => f.x.flag != null);
-  /** The step a flagged box has to itself, or null. Something always in the recipe counts once it is alone in a step. */
-  const ownStep = (m, f) => (f.x !== f.row && !boxOf(m.rows, `{${f.x.name}}`) ? null : m.steps.find(s => s.in.some(i => i.text && low(i.text) === low(`{${f.x.name}}`)) && (f.x !== f.row || s.in.length === 1)) || null);
+  /** The step a flagged box has to itself, or null. A whole row counts once no other row or step shares its step. */
+  const ownStep = (m, f) => (f.x !== f.row && !boxOf(m.rows, `{${f.x.name}}`) ? null : m.steps.find(s => s.in.some(i => i.text && low(i.text) === low(`{${f.x.name}}`)) && (f.x !== f.row || s.in.filter(i => i.step || /^\{.+\}$/.test(i.text)).length === 1)) || null);
   /** Gives a flagged box a step of its own, in front of the one its row goes into, and returns it. */
   function giveStep(m, f) {
     const has = (s, n) => s.in.findIndex(i => i.text && low(i.text) === low(`{${n}}`)), at = m.steps.filter(s => has(s, f.row.name) >= 0), to = at[0];
@@ -53,6 +53,22 @@
     m.steps.splice(to ? m.steps.indexOf(to) : 0, 0, s);
     if (at.length === 1) { const k = has(to, f.row.name); if (f.x === f.row) { s.in[0] = to.in[k]; to.in.splice(k, 1, { step: s }); } else to.in.splice(k, 0, { step: s }); } // in several steps: you say which one it joins
     return s;
+  }
+  // ----- a whole row that another step already has -----
+  const rowAt = (m, r) => m.steps.flatMap(t => t.in.filter(x => x.text && low(x.text) === low(`{${r.name}}`)).map(x => ({ t, x })));
+  const reaches = (a, b) => a === b || a.in.some(x => x.step && reaches(x.step, b)); // a later step gets it anyway
+  /** The opposite of a condition: "without Swirl" for "with Swirl". Null when it can't be said in one line. */
+  const flip = when => {
+    const w = set(when); if (!w.length || !w.every(q => q.not === w[0].not && (q.not || q.row === w[0].row)) || (w[0].not && w.length > 1 && !w.every(q => q.row === w[0].row))) return null;
+    return w.map(q => ({ not: !q.not, row: q.row, opt: q.opt, extra: q.extra }));
+  };
+  /** The step a whole row could come to step s from, if there is just one and it always has it. */
+  const rowFrom = (m, s, r) => { const at = rowAt(m, r); return at.length === 1 && at[0].t !== s && !set(at[0].x.when).length && !set(at[0].t.when).length ? at[0] : null; };
+  /** Puts the row in step s. If s only happens sometimes, the step that had it keeps it for the rest of the time. */
+  function bringRow(m, s, r) {
+    const from = rowFrom(m, s, r); if (!from) return; const other = flip(s.when);
+    if (other && !reaches(from.t, s)) from.x.when = other; else from.t.in.splice(from.t.in.indexOf(from.x), 1); // a skipped step hands its rows to the next one by itself
+    s.in.push({ text: `{${r.name}}`, when: [] });
   }
   /** Do these picks make it happen? */
   const happens = (when, c) => Amounts.met(set(when), w => (w.extra ? c.extra.length > 0 : c.picks.some(p => (w.opt ? p.opt === w.opt : p.row === w.row && low(p.opt.name) !== 'none'))));
@@ -285,7 +301,7 @@
     }
     return null;
   };
-  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, RULES, ANY };
+  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -400,11 +416,14 @@
         const l = el('div', 'rf-when'), same = !w.not && w.row && when.slice(0, k).some(q => !q.not && q.row === w.row);
         const how = choose('With or without'); put(how, '', 'with'); put(how, '1', 'without'); how.value = w.not ? '1' : ''; how.addEventListener('change', () => { w.not = !!how.value; back(k); });
         const pick = choose('Which pick'); put(pick, '', 'pick one…'); let now = '';
+        const whole = el('optgroup'); whole.label = 'Whole categories'; pick.append(whole);
         m.rows.forEach((r, n) => {
-          const os = r.opts.filter(o => o.name.trim() && low(o.name) !== 'none'); if (r.rule === 'always' || !r.name.trim() || !os.length) return;
-          const g = el('optgroup'); g.label = r.name; if (os.length > 1) put(g, `${n}`, `anything in ${r.name}`); if (r === w.row && !w.opt) now = `${n}`;
+          const os = r.opts.filter(o => o.name.trim() && low(o.name) !== 'none'); if (r.rule === 'always' || !r.name.trim() || (!os.length && !r.own)) return;
+          put(whole, `${n}`, `any ${r.name}`); if (r === w.row && !w.opt) now = `${n}`; if (!os.length) return;
+          const g = el('optgroup'); g.label = r.name;
           for (const o of os) { put(g, `${n}.${r.opts.indexOf(o)}`, o.name); if (o === w.opt) now = `${n}.${r.opts.indexOf(o)}`; } pick.append(g);
         });
+        if (!whole.children.length) whole.remove();
         if (w.extra || m.combos.some(c => c.extra.length)) put(pick, 'extra', 'extras from combinations'); if (w.extra) now = 'extra';
         put(pick, 'new', '+ a new way to make it…'); pick.value = now;
         pick.addEventListener('change', () => {
@@ -511,7 +530,8 @@
       }, 'Remove this row'));
       const skip = el('label', 'rf-skip'), tick = el('input'); tick.type = 'checkbox'; tick.checked = !!r.optional; tick.addEventListener('change', () => { r.optional = tick.checked; row.classList.toggle('optional', tick.checked); changed(); }); skip.append(tick, 'Optional');
       if (r.method) lab.append(el('em', '', 'A way to make it, not an ingredient'));
-      lab.append(name, rule, ...(r.rule === 'always' ? [] : [skip]), tools);
+      const all = r.method || r.rule === 'always' ? null : flagOf(r, `[data-row="${i}"] .rf-label`); if (all) { tools.append(all.b); if (r.flag != null) row.classList.add('flagged'); }
+      lab.append(name, rule, ...(r.rule === 'always' ? [] : [skip]), ...(all ? all.line : []), tools);
       const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : r.rule === 'share' ? 'the most this row can hold, like ⅓ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount' + (r.rule === 'share' ? ' total' : ''));
       if (r.rule === 'always') { name.addEventListener('change', keepTyped); amount.addEventListener('change', keepTyped); }
       const more = changes(r, r, i, '.rf-whole'), whole = el('div', 'rf-whole'), top = el('div', 'rf-wline'); top.append(amount, more.add); whole.append(top, more.lines);
@@ -566,21 +586,21 @@
         if (x.when.length) { const l = el('div', 'rf-onlyif'); l.dataset.in = k; l.append(el('b', '', slot ? slot[1] : x.text), one.box); ifs.push(l); }
       });
       const more = el('div', 'rf-chips more'), offer = (text, val) => more.append(btn('+ ' + text, 'rf-chip', () => { s.in.push(val); redraw(); }));
-      const reaches = (a, b) => a === b || a.in.some(x => x.step && reaches(x.step, b)); // a later step gets it anyway
       const used = n => m.steps.some(t => t.in.some(x => isSlot(x, n)));
       for (const r of m.rows) if (r.name.trim() && !r.method) {
         const at = m.steps.flatMap(t => t.in.filter(x => isSlot(x, r.name)).map(x => ({ t, when: !set(x.when).length && set(t.when).length ? t.when : null })));
         if (!at.length) offer(r.name, { text: `{${r.name}}` });
         else if (at.length === 1 && at[0].when && !reaches(s, at[0].t)) { // somewhere else the rest of the time
-          const w = set(at[0].when), flip = w.every(q => q.not === w[0].not && (q.not || q.row === w[0].row)) && (!w[0].not || w.length === 1 || w.every(q => q.row === w[0].row));
-          offer(`${r.name} otherwise`, { text: `{${r.name}}`, when: flip ? w.map(q => ({ not: !q.not, row: q.row, opt: q.opt, extra: q.extra })) : [] });
+          offer(`${r.name} otherwise`, { text: `{${r.name}}`, when: flip(at[0].when) || [] });
         }
       }
       const some = m.rows.filter(r => r.name.trim() && r.rule !== 'always' && !r.method).map(r => [r, r.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`) && !used(o.name))]).filter(x => x[1].length);
-      if (some.length) { // "toast" is for the nuts, not for every topping
-        const one = el('select', 'rf-chip rf-one'); one.setAttribute('aria-label', `Put one box in step ${i + 1}`); one.append(el('option', '', '+ just one box…'));
-        for (const [r, os] of some) { const g = el('optgroup'); g.label = r.name; for (const o of os) { const x = el('option', '', (o.flag != null ? '⚑ ' : '') + o.name); x.value = o.name; g.append(x); } one.append(g); }
-        one.addEventListener('change', () => { s.in.push({ text: `{${one.value}}` }); redraw(); }); more.append(one);
+      const wholes = m.rows.filter(r => r.name.trim() && !r.method && rowFrom(m, s, r));
+      if (some.length || wholes.length) { // "toast" is for the nuts, not for every topping
+        const one = el('select', 'rf-chip rf-one'); one.setAttribute('aria-label', `Put a category or one box in step ${i + 1}`); one.append(el('option', '', wholes.length ? '+ category or box…' : '+ just one box…'));
+        if (wholes.length) { const g = el('optgroup'); g.label = 'Whole categories'; for (const r of wholes) { const x = el('option', '', `${r.flag != null ? '⚑ ' : ''}${r.name}, now in step ${m.steps.indexOf(rowFrom(m, s, r).t) + 1}`); x.value = `row ${m.rows.indexOf(r)}`; g.append(x); } one.append(g); }
+        for (const [r, os] of some) { const g = el('optgroup'); g.label = r.name; for (const o of os) { const x = el('option', '', (o.flag != null ? '⚑ ' : '') + o.name); x.value = `box ${o.name}`; g.append(x); } one.append(g); }
+        one.addEventListener('change', () => { const v = one.value.slice(4); if (one.value.startsWith('row ')) bringRow(m, s, m.rows[v]); else s.in.push({ text: `{${v}}` }); redraw(); }); more.append(one);
       }
       if (m.combos.some(c => c.extra.length) && !used(ANY)) offer('Extras from combinations', { text: `{${ANY}}` });
       const ends = loose(m.steps); for (const t of m.steps.slice(0, i)) if (ends.includes(t)) offer(`Step ${m.steps.indexOf(t) + 1}`, { step: t });
