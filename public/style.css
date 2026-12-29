@@ -654,6 +654,8 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .rf-both { display: flex; flex-direction: column; gap: .3rem; } .rf-both .rf-tile { flex: 1; } .rf-both .rf-amt { padding: .35rem .5rem; font-size: .88rem; border-color: var(--lit); }
 .rf-whole { flex: 1; min-width: 0; } .rf-wline { display: flex; align-items: center; gap: .4rem; } .rf-total .rf-whole { max-width: 24rem; }
 .rf-ifadd { min-height: 1.8rem; padding: 0 .45rem; border: 1px solid transparent; border-radius: 4px; background: none; color: #a99fbb; font: italic 400 .82rem var(--body); cursor: pointer; } .rf-ifadd:hover, .rf-ifadd:focus-visible { color: #fff; border-color: currentColor; }
-.rf-if { display: grid; grid-template-columns: minmax(0, 1fr) 4.6rem auto; gap: .2rem; align-items: center; margin-top: .25rem; padding-left: .3rem; border-left: 2px solid var(--lit); } .rf-whole .rf-if { max-width: 24rem; }
-.rf-if select, .rf-tile .rf-if .rf-ia, .rf-if .rf-ia { min-width: 0; width: 100%; padding: .2rem .3rem; font-size: .82rem; border: 1px solid var(--edge); border-radius: 4px; background: var(--box); }
-.rf-tile > .rf-ifs .rf-if { grid-template-columns: minmax(0, 1fr) auto; } .rf-tile > .rf-ifs select { grid-column: 1 / -1; }
+.rf-if { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin-top: .3rem; padding-left: .35rem; border-left: 2px solid var(--lit); } .rf-whole .rf-if { max-width: 34rem; }
+.rf-if select, .rf-tile .rf-if .rf-ia, .rf-if .rf-ia { min-width: 0; width: auto; padding: .2rem .3rem; font-size: .82rem; border: 1px solid var(--edge); border-radius: 4px; background: var(--box); }
+.rf-if select { flex: 0 1 auto; } .rf-if select[aria-label="Which ingredient"] { flex: 1 1 5.5rem; } .rf-if .rf-ia { flex: 1 1 3.6rem !important; } .rf-of { font-size: .82rem; }
+.rf-tile .rf-if.ratio select[aria-label="Which ingredient"] { flex-basis: 6.5rem; } .rf-tile .rf-if:not(.ratio) .rf-ia { flex-basis: 6rem !important; } .rf-tile .rf-if.capped select { flex-basis: 100%; }
+.rf-makes { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .9rem; font-weight: 600; color: var(--lit); } .rf-makes input { width: 13rem; } .rf-makes .hint { margin: 0; font-weight: 400; }

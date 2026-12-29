@@ -101,4 +101,13 @@ assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
   assert.ok(/no box called “gelato”/.test(R.check(R.parse(text.replace('(custard: ½)', '(gelato: ½)'))).join(' ')));
   const p = R.fromNotes('Body\n- Custard\nVeg\n- 1 cup sweet potato (custard: ½)'); assert.ok(R.write(p).includes('- Sweet potato: 1 cup (custard: ½)'), R.write(p));
 }
+{ // ratios, a most for one box, and what it makes
+  const text = '~~~ choices\nMakes (yield): 2 servings\nOats: ½ cup\nLiquid (pick one)\n- Milk: (per 1 cup Oats: +2 cups) (per 1 tbsp Carrots: -1 tsp)\nVolume (share): ⅓ cup\n- Carrots: 1 cup = 96 g (max 2 tbsp) (Milk: max 1 tbsp)\n- Zucchini\n~~~\n\n~~~ combinations\nBig: Milk, 2 tbsp Carrots\n~~~';
+  const n = R.parse(text), milk = n.rows[1].opts[0], carrots = n.rows[2].opts[0];
+  assert.strictEqual(R.write(n), text); assert.strictEqual(n.makes, '2 servings'); assert.strictEqual(milk.ifs[0].opt, n.rows[0]); assert.deepStrictEqual([carrots.max, carrots.ifs[0].amt], ['2 tbsp', '1 tbsp']);
+  const said = () => R.check(n).join(' '); assert.ok(/2 tbsp of Carrots is over its max of 1 tbsp with milk/.test(said()), said()); assert.ok(!/can’t/.test(said()), said());
+  n.rows[0].name = 'Rolled oats'; assert.ok(R.write(n).includes('(per 1 cup Rolled oats: +2 cups)'));
+  milk.ifs[0].per = '10 g'; assert.ok(/is measured differently/.test(said()), said()); n.rows[0].info = 'to taste'; milk.ifs[0].per = '1 cup'; assert.ok(/has no amount/.test(said()), said());
+  assert.strictEqual(R.fromNotes('Serves 4\n½ cup oats').makes, '4 servings');
+}
 console.log('recipe tests passed');

@@ -25,11 +25,35 @@ const carrots = A.links('1 cup = 96 g', v); assert.deepStrictEqual(A.shows(carro
 const one = A.limit('1 serving'), berries = A.links('¼ cup', one); near(6 * berries.volume, 0.5, '2 tbsp is half a ¼ cup serving');
 near(15 * A.links('¼ cup = 30 g', one).weight, 0.5);
 
-assert.deepStrictEqual(A.whens('1 cup (custard: ½) (cream cheese: 3 tbsp)'), { info: '1 cup', ifs: [{ name: 'custard', amt: '½' }, { name: 'cream cheese', amt: '3 tbsp' }] });
-assert.deepStrictEqual(A.whens('1 cup (packed)'), { info: '1 cup (packed)', ifs: [] });
+assert.deepStrictEqual(A.whens('1 cup (custard: ½) (cream cheese: 3 tbsp)'), { info: '1 cup', ifs: [{ name: 'custard', amt: '½' }, { name: 'cream cheese', amt: '3 tbsp' }], max: '' });
+assert.deepStrictEqual(A.whens('1 cup (packed)'), { info: '1 cup (packed)', ifs: [], max: '' });
 for (const [a, b, c] of [['1 cup', '½', '½ cup'], ['1 cup, packed', '½', '½ cup, packed'], ['1½ cups', '½', '½ cup'], ['1 cup', '2', '2 cups'], ['1 cup', '2 tbsp', '2 tbsp'], ['1 cup mashed', '2 tbsp', '2 tbsp mashed'],
   ['¼ to ⅓ cup', '¼', '¼ cup'], ['4 yolks', '2', '2 yolks'], ['1 cup + ½ cup', '1', '1 cup'], ['1 cup', '¼ to ½', '¼ to ½ cup'], ['1 cup', 'just a splash', 'just a splash'], ['', '½ cup', '½ cup'], ['to taste', '1 tsp', '1 tsp'], ['100 g', '50', '50 g']]) assert.strictEqual(A.swap(a, b), c);
 assert.ok(A.skipped('0') && A.skipped('none') && !A.skipped('½'));
+
+// ratios
+const w = A.whens('1 cup = 96 g (max 2 tbsp) (custard: max 1 tbsp) (per 1 tbsp shredded carrots: -1 tsp) (per 2 eggs: +¼ cup)');
+assert.deepStrictEqual([w.info, w.max, w.ifs], ['1 cup = 96 g', '2 tbsp', [{ name: 'custard', amt: '1 tbsp' }, { name: 'shredded carrots', per: '1 tbsp', less: true, amt: '1 tsp' }, { name: 'eggs', per: '2', less: false, amt: '¼ cup' }]]);
+const ratio = (text, per, amt, has, less) => (A.vary(text, [{ per, amt, less, has: A.holds(has) }]) || {}).text;
+assert.strictEqual(ratio('½ cup', '1 tbsp', '1 tbsp', '2 tbsp', true), '⅓ cup + 2 tsp'); // half as many carrots takes away half as much
+assert.strictEqual(ratio('½ cup', '1 tbsp', '1 tbsp', '1 tbsp', true), '¼ cup + 3 tbsp');
+assert.strictEqual(ratio('½ cup', '1 tbsp', '1 tsp', '1 tsp', true), '⅓ cup + 2 tbsp + 1¾ tsp');
+assert.strictEqual(ratio('', '1 cup', '2 cups', '½ cup'), '1 cup', 'all ratio: twice the oats');
+assert.strictEqual(ratio('4 yolks', '1 cup', '2', '2 cups'), '8 yolks'); assert.strictEqual(ratio('100 g, sifted', '10 g', '5', '20 g'), '110 g, sifted');
+assert.strictEqual(ratio('½ cup', '10 g', '1 tbsp', '1 cup = 100 g', true), '0 tsp', 'never below nothing');
+assert.strictEqual(ratio('1 cup = 100 g', '1 cup', '50 g', '1 cup', true), '½ cup', 'grams from cups, when it says what a cup weighs');
+for (const [t, per, amt, has] of [['½ cup', '10 g', '1 tbsp', '1 cup'], ['½ cup', '1 cup', '10 g', '1 cup'], ['to taste', '1 cup', '1 tsp', '1 cup'], ['¼ to ⅓ cup', '1 cup', '1 tsp', '1 cup']]) assert.strictEqual(ratio(t, per, amt, has), undefined, t);
+
+// servings
+for (const [t, by, want] of [['½ cup', 2, '1 cup'], ['⅓ cup', 2, '⅔ cup'], ['1 tbsp', 4, '¼ cup'], ['1 tbsp', 3, '3 tbsp'], ['1½ cups', 2, '3 cups'], ['1 cup', 0.5, '½ cup'], ['¼ to ⅓ cup', 2, '½ to ⅔ cup'], ['¼ - ⅓ cup', 2, '½ - ⅔ cup'],
+  ['4 yolks + 1 cup liquid', 2, '8 yolks + 2 cups liquid'], ['3 tbsp + ½ tsp', 2, '⅓ cup + 1 tbsp'], ['Up to 1¾ cups', 2, 'Up to 3½ cups'], ['1 (14 oz) can', 2, '2 (14 oz) can'], ['100 g', 1.5, '150 g'], ['⅛ tsp, any base', 0.5, 'a pinch, any base'],
+  ['1 cup cream + ¼ cup', 2, '2 cups cream + ½ cup'], ['2 large eggs', 1.5, '3 large eggs'], ['1 cup = 96 g', 2, '2 cups = 192 g'], ['2-3 carrots', 2, '4-6 carrots'], ['30 min rest', 2, '30 min rest'], ['Skip this step', 2, 'Skip this step'], ['1 cup, bake 30 min', 2, '2 cups, bake 30 min'], ['8 inch pan', 2, '8 inch pan'], ['½ cup', 1, '½ cup'], ['to taste', 3, 'to taste']]) assert.strictEqual(A.scale(t, by), want, t);
+
+// a most for one ingredient
+assert.strictEqual(A.write(44, 'us'), '¾ cup + 2 tbsp + 2 tsp'); assert.deepStrictEqual(A.share(A.limit('60 g'), [12, null, null]), [12, 28, 20]);
+for (let n = 1; n < 400; n++) near(tsp(A.write(n / 4, 'us')), n / 4, 'reads back');
+assert.deepStrictEqual(A.share(v, [null, null], [3, null]), [3, 13]); assert.deepStrictEqual(A.share(v, [10, null], [3]), [3, 13]);
+assert.deepStrictEqual(A.share(v, [null, null, null], [3, 3, 3]), [3, 3, 3]); assert.deepStrictEqual(A.share(v, [null, null, null], [3]), [3, 7, 6]); assert.deepStrictEqual(A.share(v, [null], [3]), [3]);
 
 const total = x => x.reduce((a, b) => a + b, 0);
 assert.deepStrictEqual(A.share(v, [null]), [16]);

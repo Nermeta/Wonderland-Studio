@@ -65,7 +65,9 @@
     if (show === 'ml' || show === 'g') { const n = show === 'ml' ? value / ML : value; return `${n < 10 ? +n.toFixed(1) : Math.round(n)} ${show}`; }
     if (show === 'oz') return `${near(Math.round(value / OZ * 8) / 8)} oz`;
     let left = Math.round(value * 4) / 4; const out = [];
-    const cups = Math.floor(left / 48), part = [36, 32, 24, 16, 12].find(x => left - cups * 48 >= x) || 0;
+    const cups = Math.floor(left / 48), over = left - cups * 48;
+    const pieces = x => (over - x >= 3 ? 1 : 0) + ((over - x) % 3 ? 1 : 0); // the cup measure that leaves the least to spoon
+    const part = [36, 32, 24, 16, 12].filter(x => over >= x && over - x < 12).sort((a, b) => pieces(a) - pieces(b) || b - a)[0] || 0;
     if (cups || part) { out.push(`${near(cups + part / 48)} cup${cups * 48 + part > 48 ? 's' : ''}`); left -= cups * 48 + part; }
     const spoons = Math.floor(left / 3); if (spoons) { out.push(`${spoons} tbsp`); left -= spoons * 3; }
     if (left || !out.length) out.push(`${near(left)} tsp`);
@@ -94,20 +96,38 @@
     const one = total.show === 'ml' ? ML : 1; return total.value / one >= 50 ? 5 * one : one;
   }
 
-  /** Shares a total. `set` has a number for each ingredient you decided and null for the rest, which split what is left. */
-  function share(total, set) {
-    const by = step(total), open = set.filter(x => x == null).length;
-    let left = total.value; const out = set.map(x => { if (x == null) return null; const v = Math.max(0, Math.min(x, left)); left -= v; return v; });
-    if (!open) return out;
-    if (open === 1) return out.map(x => (x == null ? left : x));
-    const each = Math.floor(left / open / by + 1e-6) * by; let spare = Math.floor((left - each * open) / by + 1e-6);
-    return out.map(x => (x == null ? each + (spare-- > 0 ? by : 0) : x));
+  /**
+   * Shares a total. `set` has a number for each ingredient you decided and null for the rest, which split what is left.
+   * `caps` is the most each one can be, if it has a most.
+   */
+  function share(total, set, caps = []) {
+    const by = step(total), cap = i => caps[i] ?? Infinity; let left = total.value;
+    const out = set.map((x, i) => { if (x == null) return null; const v = Math.max(0, Math.min(x, left, cap(i))); left -= v; return v; });
+    for (;;) {
+      const open = out.flatMap((x, i) => (x == null ? [i] : [])); if (!open.length) return out;
+      const tight = open.filter(i => cap(i) <= left / open.length + 1e-9); // these take their most, the rest split again
+      if (tight.length) { for (const i of tight) { out[i] = Math.min(cap(i), left); left -= out[i]; } continue; }
+      if (open.length === 1) { out[open[0]] = left; return out; }
+      const each = Math.floor(left / open.length / by + 1e-6) * by; let spare = Math.floor((left - each * open.length) / by + 1e-6);
+      for (const i of open) { const more = spare > 0 && each + by <= cap(i) + 1e-9; out[i] = each + (more ? by : 0); if (more) spare--; left -= out[i]; }
+      const roomy = open.find(i => out[i] + left <= cap(i) + 1e-9); if (left > 1e-9 && roomy != null) out[roomy] += left; // less than one step is left
+      return out;
+    }
   }
 
-  /** "1 cup (custard: ½)" → { info: "1 cup", ifs: [{ name: "custard", amt: "½" }] }: another amount for when custard is picked. */
+  /**
+   * Pulls the changes out of an amount:
+   *   "1 cup (custard: ½)"                → use ½ cup instead when custard is picked
+   *   "1 cup (per 1 tbsp carrots: -1 tsp)" → a ratio: 1 tsp less for every tablespoon of carrots in use
+   *   "1 cup = 96 g (max 2 tbsp)"          → in a row with a limit, the most this one can be
+   */
   function whens(text) {
-    const ifs = [], info = String(text || '').replace(/\s*\(([^():]+):\s*([^():]+)\)/g, (all, name, amt) => { ifs.push({ name: name.trim(), amt: amt.trim() }); return ''; });
-    return { info: info.trim(), ifs };
+    const ifs = []; let max = '';
+    const info = String(text || '').replace(/\s*\(max ([^():]+)\)/i, (all, m) => { max = m.trim(); return ''; }).replace(/\s*\(([^():]+):\s*([^():]+)\)/g, (all, name, amt) => {
+      const p = name.trim().match(new RegExp(`^per\\s+(${SUM}|${NUM})\\s+(?:of\\s+)?(\\S.*)$`, 'i')), sign = amt.trim().match(/^([+−-]?)\s*(.*)$/);
+      ifs.push(p ? { name: p[2].trim(), per: p[1].trim(), less: !!sign[1] && sign[1] !== '+', amt: sign[2].trim() } : { name: name.trim(), amt: amt.trim().replace(/^max\s+/i, '') }); return '';
+    });
+    return { info: info.trim(), ifs, max };
   }
   const SPAN = `${NUM}(?:\\s*(?:${NAMES})(?![a-z])\\.?)?`, SPANS = `(?:(?:up to|at most)\\s+)?${SPAN}(?:\\s*(?:to|-|–|\\+)\\s*${SPAN})*`;
   /** Puts one amount in place of another: ("1 cup, packed", "½") → "½ cup, packed". */
@@ -124,6 +144,64 @@
   }
   const skipped = amt => /^(?:0|none|skip|leave (?:it )?out)$/i.test(String(amt).trim());
 
-  const api = { whens, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
+  /** The amount a text starts with: "1½ cups, packed", or a plain count like "4 yolks" (kind "each"). Not a range. */
+  function first(text) {
+    const t = String(text || '').trim(), m = t.match(new RegExp(`^${SUM}`, 'i')) || t.match(new RegExp(`^${NUM}`)); if (!m) return null;
+    const rest = t.slice(m[0].length); if (new RegExp(`^\\s*(?:to|-|–)\\s*${NUM}`).test(rest)) return null;
+    return { ...(read(m[0]) || { kind: 'each', show: 'each', size: 1, word: '', value: number(m[0]) }), rest: rest.trim() };
+  }
+  const say = (value, show, word) => (show === 'each' ? near(value) : show === 'us' && value > 0.01 && value < 0.12 ? 'a pinch' : show === 'us' && value > 0.1 && value < 0.2 ? '⅛ tsp' : write(value, show, word));
+  /** Everything an amount says about itself: "1 cup = 96 g" holds 48 tsp and 96 g. */
+  function holds(text) {
+    const map = {}; for (const side of String(text || '').split('=')) { const a = first(side); if (a && !(a.kind in map)) map[a.kind] = a.value; }
+    return map;
+  }
+
+  /** What ratios add to an amount, in its own unit. Each is { per, amt, less, has }, `has` being what the other ingredient holds. Null if one can't be worked out. */
+  function shift(kind, map, text, ratios) {
+    let sum = 0;
+    for (const q of ratios) {
+      const per = first(q.per), amt = first(text ? swap(text, q.amt) : q.amt); if (!per || !amt || !(per.value > 0) || !(per.kind in q.has)) return null;
+      let v = amt.value; if (amt.kind !== kind) { if (!map[kind] || !map[amt.kind]) return null; v *= map[kind] / map[amt.kind]; }
+      sum += (q.less ? -1 : 1) * v * q.has[per.kind] / per.value;
+    }
+    return sum;
+  }
+  /** An amount after its ratios: { text, map }, or null if it can't be worked out. No amount of its own means it is all ratio. */
+  function vary(text, ratios) {
+    const own = first(text); if (text && !own) return null;
+    const a = own || { ...first(ratios[0].amt), value: 0, rest: (first(ratios[0].amt) || {}).rest }, map = own ? holds(text) : { [a.kind]: 1 }; if (!a.kind) return null;
+    const by = shift(a.kind, map, text, ratios); if (by == null) return null;
+    const value = Math.max(0, a.value + by), rest = (a.rest || '').replace(/^=\s*[^,;(]*/, '').trim(), out = {};
+    for (const k in map) out[k] = own && a.value ? map[k] * value / a.value : k === a.kind ? value : 0;
+    return { text: say(value, a.show, a.word) + (rest ? (/^[,;.)]/.test(rest) ? '' : ' ') + rest : ''), map: out, none: value < 0.01 };
+  }
+
+  const NOT_FOOD = '(?!\\s*-?\\s*(?:min|hour|hr|sec|day|week|degree|deg|°|%|inch|in\\b|cm|mm|x\\b|time|"|”))';
+  /** Every amount in a text, for more or fewer servings: "4 yolks + 1 cup milk" doubled is "8 yolks + 2 cups milk". Times and sizes stay. */
+  function scale(text, by) {
+    if (Math.abs(by - 1) < 1e-6) return text;
+    const range = `(${NUM})(\\s*(?:to|-|–)\\s*)(${NUM})(\\s*(?:${NAMES})(?![a-z]))?`, held = `(${SUM})`, bare = `(^\\s*|\\+\\s*)(${NUM})(?![\\d/])${NOT_FOOD}`;
+    return String(text || '').split(/(\([^)]*\))/).map((t, k) => {
+      if (k % 2) return t;
+      const done = [], keep = x => `\u0001${done.push(x) - 1}\u0002`;
+      const gap = m => (/\s$/.test(m) ? ' ' : '');
+      t = t.replace(new RegExp(`(^|[^\\d.])${range}${NOT_FOOD}`, 'gi'), (m, pre, a, mid, b, u) => pre + keep(near(number(a) * by) + mid + near(number(b) * by) + (u ? unitFor(u.trim(), number(b) * by, true) : gap(m))));
+      t = t.replace(new RegExp(held, 'gi'), m => keep(grown(m, by)));
+      t = t.replace(new RegExp(bare, 'g'), (m, pre, n) => pre + keep(near(number(n) * by) + gap(m)));
+      return t.replace(/\u0001(\d+)\u0002/g, (m, i) => done[i]);
+    }).join('');
+  }
+  const unitFor = (u, n, space) => (space ? ' ' : '') + (new RegExp(`^(?:cup|pint|quart|${COUNTS})s?$`, 'i').test(u) ? u.replace(/s$/i, '') + (n > 1.01 ? 's' : '') : u);
+  /** One amount made bigger or smaller, in the unit it was written in if that still measures well. */
+  function grown(text, by) {
+    const a = read(text), m = text.trim().match(new RegExp(`^(${NUM})\\s*(${NAMES})\\.?$`, 'i')), n = m && number(m[1]) * by;
+    if (!a) return text;
+    const whole = n && Math.abs(n - Math.round(n)) < 0.01, part = n && Object.values(FRAC).some(f => Math.abs(n % 1 - f) < 0.012);
+    if (m && a.show === 'us' && (whole || part) && !(unit(m[2]).size <= 3 && a.value * by >= 12 - 1e-6)) return near(n) + unitFor(m[2], n, true);
+    return say(a.value * by, a.show, a.word);
+  }
+
+  const api = { whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
   if (typeof module !== 'undefined') module.exports = api; else root.Amounts = api;
 })(this);
