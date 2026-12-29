@@ -476,6 +476,20 @@ app.put('/api/site-config', wrap(async (req, res) => {
   const changed = SiteConfig.write(REPO, { title: b.title, email: b.email, description: b.description, url: b.url, github_username: b.github_username, workerUrl: b.workerUrl });
   res.json({ changed, config: SiteConfig.read(REPO) });
 }));
+// Your own kitchen conversions, used by every recipe. They live in the website's _data folder.
+const CONVERSIONS = '_data/conversions.json';
+const conversions = () => { try { const c = JSON.parse(fs.readFileSync(path.join(REPO, CONVERSIONS), 'utf8')); return { weights: c.weights || {}, units: c.units || {} }; } catch (e) { if (e.code === 'ENOENT') return { weights: {}, units: {} }; throw httpErr(500, `${CONVERSIONS} can’t be read: ${e.message}`); } };
+app.get('/api/conversions', wrap(async (req, res) => { needRepo(); res.json(conversions()); }));
+app.put('/api/conversions', wrap(async (req, res) => {
+  needRepo();
+  const pick = o => { const rows = Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).map(([k, v]) => [k.trim(), String(v).replace(/\s+/g, ' ').trim()]); if (rows.length > 300) throw httpErr(400, 'That is more than 300 conversions.'); return Object.fromEntries(rows.sort((a, b) => a[0].localeCompare(b[0]))); };
+  const next = { weights: pick((req.body || {}).weights), units: pick((req.body || {}).units) }, wrong = Amounts.problems(next);
+  if (wrong.length) throw httpErr(400, wrong[0]);
+  const file = path.join(REPO, CONVERSIONS), text = JSON.stringify(next, null, 2) + '\n', empty = !Object.keys(next.weights).length && !Object.keys(next.units).length;
+  if (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') !== text : !empty) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+  res.json(next);
+}));
+
 // Is the chat worker reachable? A bare request: any HTTP answer (even 404/405) means the address resolves.
 app.post('/api/site-config/test-worker', wrap(async (req, res) => {
   const v = SiteConfig.validate({ workerUrl: (req.body || {}).workerUrl });
@@ -608,7 +622,7 @@ app.post('/api/render', (req, res) => {
 // The website's own recipe drawing, so the quick preview matches the page
 app.get('/api/recipe-parts', (req, res) => {
   const read = f => { try { return fs.readFileSync(path.join(REPO, 'assets', f), 'utf8'); } catch { return ''; } };
-  res.json({ js: read('js/recipe.js') && read('js/amounts.js') + '\n' + read('js/recipe.js'), css: read('css/wonderland.css') + read('css/recipe.css') });
+  res.json({ js: read('js/recipe.js') && `${read('js/amounts.js')}\nif (Amounts.custom) Amounts.custom(${JSON.stringify(conversions())});\n${read('js/recipe.js')}`, css: read('css/wonderland.css') + read('css/recipe.css') });
 });
 
 // ---------- badge upload ----------
@@ -756,12 +770,13 @@ const entryAt = p => {
   const c = COLLECTIONS.find(x => p.startsWith(x.dir + '/')), m = c && p.slice(c.dir.length + 1).match(/^([^/]+)\.(md|markdown)$/);
   return m ? { c, slug: m[1] } : null;
 };
+const Amounts = require('./public/amounts');
 const Publish = require('./lib/publish').make({
   repo: REPO, git, github: GitHub, web: () => siteWeb(), prefix: branchPrefix,
   ignore: p => p.startsWith(TRASH + '/'),
   describe: p => {
     const e = entryAt(p);
-    if (!e) return { title: p === '_config.yml' ? 'Website settings' : p === 'assets/js/chat.js' ? 'AI chat address' : p, where: 'Site files' };
+    if (!e) return { title: p === '_config.yml' ? 'Website settings' : p === CONVERSIONS ? 'Kitchen conversions' : p === 'assets/js/chat.js' ? 'AI chat address' : p, where: 'Site files' };
     let title = e.slug;
     try { title = String(readDoc(e.c, e.slug).data.title || e.slug); } catch { /* removed or unreadable */ }
     return { title, where: e.c.label, coll: e.c.id, slug: e.slug };

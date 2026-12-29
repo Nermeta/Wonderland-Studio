@@ -54,7 +54,8 @@ assert.deepStrictEqual([m.rows[0].opts[1].prep, ...m.rows[1].opts.slice(1, 3).ma
 m.rows[0].opts[1].name = 'Egg custard'; // a renamed box stays in its combinations
 assert.ok(R.write(m).includes('Caramel: Egg custard, Monk fruit, 30 g Carrots, Zucchini, 2 tbsp pretzels, sea salt'));
 m.combos[0].picks[3].amt = '3 tbsp'; assert.ok(/Volume adds up to .*, over the ⅓ cup/.test(R.check(m).join(' ')), R.check(m).join(' '));
-m.combos[0].picks[3].amt = '10 g'; assert.ok(/what it weighs/.test(R.check(m).join(' ')));
+m.combos[0].picks[3].amt = '10 g'; assert.ok(!/what it weighs/.test(R.check(m).join(' ')), 'zucchini is in the standard list');
+m.combos[0].picks[3].opt.name = 'Jicama'; assert.ok(/what it weighs/.test(R.check(m).join(' ')));
 m.rows[2].info = 'some'; assert.ok(/how much there is to share/.test(R.check(m).join(' ')));
 
 const n = R.parse('');
@@ -106,7 +107,7 @@ assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
   const n = R.parse(text), milk = n.rows[1].opts[0], carrots = n.rows[2].opts[0];
   assert.strictEqual(R.write(n), text); assert.strictEqual(n.makes, '2 servings'); assert.strictEqual(milk.ifs[0].opt, n.rows[0]); assert.deepStrictEqual([carrots.max, carrots.ifs[0].amt], ['2 tbsp', '1 tbsp']);
   const said = () => R.check(n).join(' '); assert.ok(/2 tbsp of Carrots is over its max of 1 tbsp with milk/.test(said()), said()); assert.ok(!/can’t/.test(said()), said());
-  n.rows[0].name = 'Rolled oats'; assert.ok(R.write(n).includes('(per 1 cup Rolled oats: +2 cups)'));
+  n.rows[0].name = 'Barley flakes'; assert.ok(R.write(n).includes('(per 1 cup Barley flakes: +2 cups)'));
   milk.ifs[0].per = '10 g'; assert.ok(/is measured differently/.test(said()), said()); n.rows[0].info = 'to taste'; milk.ifs[0].per = '1 cup'; assert.ok(/has no amount/.test(said()), said());
   assert.strictEqual(R.fromNotes('Serves 4\n½ cup oats').makes, '4 servings');
 }

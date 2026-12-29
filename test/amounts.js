@@ -64,6 +64,17 @@ assert.deepStrictEqual(A.share(v, [12, 12]), [12, 4], 'never over');
 assert.deepStrictEqual(A.share(one, [null, null, null]), [0.5, 0.25, 0.25]);
 for (const t of ['⅓ cup', '80 ml', '35 g', '3 oz', '1 tsp', '2 scoops']) for (let n = 1; n < 8; n++) assert.ok(total(A.share(A.limit(t), Array(n).fill(null))) <= A.limit(t).value + 1e-6, `${t} between ${n}`);
 
+// known weights, and your own conversions
+assert.strictEqual(A.weightOf('All-Purpose Flour'), 125); assert.strictEqual(A.weightOf('Shredded carrots'), 110); assert.strictEqual(A.weightOf('Unsalted butter'), 227); assert.strictEqual(A.weightOf('Sweet potato puree'), 328); assert.strictEqual(A.weightOf('Almond butter'), null); assert.strictEqual(A.weightOf(''), null);
+near(A.holds('½ cup', 'Flour').weight, 62.5); near(A.links('', v, 'Honey').weight, 48 / 339); assert.strictEqual(A.holds('½ cup = 50 g', 'Flour').weight, 50, 'its own box wins');
+A.custom({ weights: { Flour: '1 cup = 120 g', 'Protein powder': '2 tbsp = 15 g' }, units: { stick: '8 tbsp', scoop: '30 g', pinch: '1/16 tsp', 'big mug': '1½ cups' } });
+assert.strictEqual(A.weightOf('flour'), 120); near(A.weightOf('Protein powder'), 120); near(tsp('2 sticks'), 48); near(tsp('1 big mug'), 72); assert.strictEqual(A.read('2 scoops').kind, 'weight');
+for (const [t, by, want] of [['1 stick', 2, '2 sticks'], ['2 sticks, cold', 0.5, '1 stick, cold'], ['1 scoop', 3, '3 scoops'], ['1 pinch', 2, '2 pinches'], ['1 cup', 2, '2 cups']]) assert.strictEqual(A.scale(t, by), want, t);
+assert.strictEqual(A.swap('1 stick', '2'), '2 sticks'); near(A.limit('2 scoops').value, 60);
+for (const [bad, why] of [[{ units: { cup: '9 tbsp' } }, /standard meaning/], [{ units: { stick: 'lots' } }, /isn’t an amount/], [{ units: { 'a|b': '1 cup' } }, /name of a measure/], [{ weights: { Flour: '1 cup = 2 cups' } }, /should be like/], [{ weights: { '<b>': '1 cup = 1 g' } }, /ingredient’s name/], [{ weights: { Flour: '1 cup = 1 g', flours: '1 cup = 2 g' } }, /twice/]]) assert.ok(why.test(A.problems(bad).join(' ')), JSON.stringify(bad));
+A.custom({ weights: { 'Rolled oats': '1 cup = 90 g', 'Quick oats': '1 cup = 95 g' } }); assert.deepStrictEqual(['oats', 'Old-fashioned oats', 'quick oats', 'steel cut oats'].map(A.weightOf), [90, 90, 95, 156], 'every name for the same thing, unless it has its own');
+A.custom(null); assert.strictEqual(A.weightOf('flour'), 125); assert.strictEqual(A.read('1 stick'), null);
+
 const site = path.join(process.env.JEKYLL_REPO || path.join(__dirname, '..', 'site'), 'assets', 'js', 'amounts.js');
 if (fs.existsSync(site)) assert.strictEqual(fs.readFileSync(site, 'utf8'), fs.readFileSync(path.join(__dirname, '..', 'public', 'amounts.js'), 'utf8'), 'the website and the Studio must use the same amounts.js');
 console.log('amount tests passed');

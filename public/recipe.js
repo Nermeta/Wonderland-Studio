@@ -135,9 +135,9 @@
       for (const c of m.combos) {
         const total = Amounts.limit(given(r, c.picks).info) || usual; let sum = 0;
         for (const p of c.picks.filter(p => p.row === r && String(p.amt || '').trim())) {
-          const a = Amounts.read(p.amt), worth = Amounts.links(p.opt.info, total);
+          const a = Amounts.read(p.amt), worth = Amounts.links(p.opt.info, total, p.opt.name);
           if (!a) notes.push(`${c.name}: “${p.amt}” of ${p.opt.name} isn’t an amount I can read. Try 2 tbsp or 30 g.`);
-          else if (!worth[a.kind]) notes.push(`${c.name}: to use ${p.amt} of ${p.opt.name}, put what it weighs in its box, like 1 cup = 100 g.`);
+          else if (!worth[a.kind]) notes.push(`${c.name}: to use ${p.amt} of ${p.opt.name}, put what it weighs in its box, like 1 cup = 100 g, or in Settings.`);
           else {
             sum += a.value * worth[a.kind];
             const s = swapOf(p.opt, c.picks), top = s ? Amounts.swap(p.opt.max, s.amt) : p.opt.max, cap = Amounts.first(top);
@@ -150,23 +150,23 @@
     for (const x of named.flatMap(r => [r, ...r.opts])) for (const i of ifsOf(x)) if (!i.opt && i.name) notes.push(`${x.name}: there is no box called “${i.name}”, so this amount won’t change.`);
     // ratios need amounts that can be told in the same units
     const holds = (r, x) => {
-      if (r.rule !== 'share' || x === r) return Amounts.holds(x.info || r.info);
-      const total = Amounts.limit(r.info), out = {}; if (total) for (const [k, w] of Object.entries(Amounts.links(x.info, total))) out[k] = 1 / w; return out;
+      if (r.rule !== 'share' || x === r) return Amounts.holds(x.info || r.info, x.name);
+      const total = Amounts.limit(r.info), out = {}; if (total) for (const [k, w] of Object.entries(Amounts.links(x.info, total, x.name))) out[k] = 1 / w; return out;
     };
     for (const r of named) for (const x of [r, ...(r.rule === 'share' ? [] : r.opts)]) for (const i of ifsOf(x)) {
       if (!i.per || !i.opt || !String(i.amt).trim()) continue;
       const from = m.rows.find(q => q === i.opt || q.opts.includes(i.opt)); if (!from) continue;
       const per = Amounts.first(i.per), has = holds(from, i.opt), own = x.info || (x === r ? '' : r.info);
       if (!per) notes.push(`${x.name}: “for every ${i.per}” isn’t an amount I can read. Try 1 tbsp or 10 g.`);
-      else if (!(per.kind in has)) notes.push(`${x.name}: “for every ${i.per} of ${i.opt.name}” can’t be worked out, because ${i.opt.name} ${Object.keys(has).length ? 'is measured differently. Put both in its box, like 1 cup = 100 g' : 'has no amount'}.`);
+      else if (!(per.kind in has)) notes.push(`${x.name}: “for every ${i.per} of ${i.opt.name}” can’t be worked out, because ${i.opt.name} ${Object.keys(has).length ? 'is measured differently. Put both in its box, like 1 cup = 100 g, or add its weight in Settings' : 'has no amount'}.`);
       else {
         const limit = x === r && r.rule === 'share' && Amounts.limit(own), ratio = [{ per: i.per, amt: i.amt, has }];
-        if (limit ? Amounts.shift(limit.kind, { [limit.kind]: 1 }, own, ratio) == null : !Amounts.vary(own, ratio)) notes.push(`${x.name}: ${i.amt} can’t be ${i.less ? 'taken from' : 'added to'} “${own || 'nothing'}”. Use one amount, in the same kind of unit.`);
+        if (limit ? Amounts.shift(limit.kind, { [limit.kind]: 1 }, own, ratio) == null : !Amounts.vary(own, ratio, x.name)) notes.push(`${x.name}: ${i.amt} can’t be ${i.less ? 'taken from' : 'added to'} “${own || 'nothing'}”. Use one amount, in the same kind of unit.`);
       }
     }
     for (const r of named.filter(r => r.rule === 'share')) for (const o of r.opts) {
       const total = Amounts.limit(r.info), cap = Amounts.first(o.max); if (!total || !String(o.max || '').trim()) continue;
-      if (!cap) notes.push(`${o.name}: “${o.max}” isn’t a max I can read. Try 2 tbsp.`); else if (!Amounts.links(o.info, total)[cap.kind]) notes.push(`${o.name}: a max of ${o.max} can’t be compared with ${r.info}, unless its box says what a cup weighs.`);
+      if (!cap) notes.push(`${o.name}: “${o.max}” isn’t a max I can read. Try 2 tbsp.`); else if (!Amounts.links(o.info, total, o.name)[cap.kind]) notes.push(`${o.name}: a max of ${o.max} can’t be compared with ${r.info}, unless its box or Settings says what a cup weighs.`);
     }
     if (line(m.makes) && !Amounts.first(m.makes)) notes.push('Makes: start with a number, like 2 servings or 12 cookies.');
     if (empty.length) notes.push(`Nothing to pick from yet in: ${empty.map(r => r.name).join(', ')}.`);
@@ -275,6 +275,7 @@
     const forget = opts => { for (const x of m.rows.flatMap(r => [r, ...r.opts])) x.ifs = ifsOf(x).filter(i => !i.opt || !opts.includes(i.opt)); };
 
     // ----- 1. the boxes, which are also how a combination is picked -----
+    const weighs = name => { const g = Amounts.weightOf(name); return g ? `1 cup = ${Math.round(g)} g (known)` : '1 cup = ? g (optional)'; };
     function tile(r, i, o) {
       const on = combo && combo.picks.find(p => p.opt === o);
       if (combo) {
@@ -289,7 +290,7 @@
         const both = el('div', 'rf-both'), amt = input(on.amt || '', 'an even share', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
       }
       const t = el('div', 'rf-tile' + (o.prep ? ' prep' : ''));
-      const name = input(o.name, 'Ingredient', v => { o.name = v; }, /[:,]/g, 'rf-on'), info = input(o.info, r.rule !== 'share' ? 'amount' : (Amounts.limit(r.info) || {}).kind === 'count' ? 'one serving, like ¼ cup' : '1 cup = ? g (optional)', v => { o.info = v; }, null, 'rf-oi');
+      const name = input(o.name, 'Ingredient', v => { o.name = v; if (/ g\b/.test(info.placeholder)) info.placeholder = weighs(v); }, /[:,]/g, 'rf-on'), info = input(o.info, r.rule !== 'share' ? 'amount' : (Amounts.limit(r.info) || {}).kind === 'count' ? 'one serving, like ¼ cup' : weighs(o.name), v => { o.info = v; }, null, 'rf-oi');
       const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', prep: '' }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
       enter(name, () => info.focus()); enter(info, next);
       const prep = input(o.prep, 'do first?', v => { o.prep = v; t.classList.toggle('prep', !!v.trim()); }, /[()]/g, 'rf-prep');

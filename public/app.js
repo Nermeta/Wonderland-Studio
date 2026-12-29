@@ -1424,13 +1424,53 @@
     return state.settings;
   }
 
+  async function loadConversions() { try { state.conversions = await api('/api/conversions'); Amounts.custom(state.conversions); } catch { state.conversions = null; } }
+
+  /** Kitchen conversions: the standard ones, and your own, which win. */
+  function conversionSettings(g) {
+    const c = state.conversions; if (!c) { g.appendChild(el('p', 'hint', 'Could not load your conversions.')); return; }
+    const button = (text, cls, fn, label) => { const b = el('button', cls); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+    const field = (value, ph, label, cls) => { const i = el('input', cls); i.type = 'text'; i.value = value; i.placeholder = ph; i.autocomplete = 'off'; i.setAttribute('aria-label', label); return i; };
+    const lines = { weights: el('div', 'cv-list'), units: el('div', 'cv-list') };
+    const line = (kind, name, is) => {
+      const l = el('div', 'cv-row'), [v, w] = kind === 'weights' ? is.split('=').map(s => s.trim()) : ['', is], n = field(name, kind === 'weights' ? 'Almond butter' : 'stick', kind === 'weights' ? 'Ingredient' : 'Name of the measure', 'cv-name');
+      const from = kind === 'weights' ? field(v || '1 cup', '1 cup', 'This much', 'cv-from') : null, to = field(w || '', kind === 'weights' ? '250 g' : '8 tbsp', 'Is this much', 'cv-to');
+      const eq = el('span'); eq.textContent = '='; l.append(...(from ? [n, from] : [Object.assign(el('span'), { textContent: '1' }), n]), eq, to, button('×', 'rf-x', () => l.remove(), `Remove ${name || 'this line'}`));
+      l.read = () => [n.value.trim(), from ? `${from.value.trim()} = ${to.value.trim().replace(/^([\d.]+)$/, '$1 g')}` : to.value.trim(), to.value.trim()]; lines[kind].append(l); return n;
+    };
+    for (const kind of ['weights', 'units']) for (const [name, is] of Object.entries(c[kind])) line(kind, name, is);
+    const part = (title, help, kind, add) => { const b = el('div', 'cv-part'); b.append(el('h4', null, title), el('p', 'hint', help), lines[kind], button(add, 'btn-mini', () => line(kind, '', '').focus())); return b; };
+    const save = button('Save conversions', 'btn btn-primary', async () => {
+      const next = {}; for (const kind of ['weights', 'units']) { next[kind] = {}; for (const l of lines[kind].children) { const [name, is, to] = l.read(); if (!name && !to) continue; if (!name) return toast('One of your conversions has no name.', true); if (name in next[kind]) return toast(`${name} is in the list twice.`, true); next[kind][name] = is; } }
+      try { state.conversions = await api('/api/conversions', json('PUT', next)); Amounts.custom(state.conversions); recipeParts = null; toast('Conversions saved. Publish them like any other change.'); await refreshGit(); renderSettings(); }
+      catch (e) { toast(e.message, true); }
+    });
+    const bar = el('div', 'st-inline'); bar.append(save);
+    g.append(part('Your ingredient weights', 'What an amount weighs, so cups and grams can convert. Used in every recipe, unless a box says its own.', 'weights', '+ Add an ingredient'), part('Your own measures', 'Anything you measure with, like a stick of butter or your protein scoop.', 'units', '+ Add a measure'), bar);
+
+    const std = el('details', 'cv-std'); std.append(el('summary', null, 'Standard conversions'));
+    std.append(el('p', 'hint', 'These are always there. Press Change to put your own number in your list instead.'));
+    const ms = el('div', 'cv-measures'); for (const [a, b] of Amounts.measures) ms.append(el('span', null, `${esc(a)} = ${esc(b)}`)); std.append(ms);
+    const find = field('', 'Find an ingredient', 'Find an ingredient', 'cv-find'), table = el('div', 'cv-weights'), mine = new Set(Object.keys(c.weights).map(Amounts.key));
+    const draw = () => {
+      const q = find.value.trim().toLowerCase(); table.replaceChildren();
+      for (const w of Amounts.weights) {
+        if (q && !w.names.some(n => n.toLowerCase().includes(q))) continue;
+        const name = w.names[0][0].toUpperCase() + w.names[0].slice(1), l = el('div', 'cv-weight'), used = w.names.some(n => mine.has(Amounts.key(n)));
+        l.append(el('b', null, esc(name)), el('span', null, `1 cup = ${w.grams} g`), used ? el('small', null, 'using yours') : button('Change', 'linkish', () => { const n = line('weights', name, `1 cup = ${w.grams} g`), to = n.parentElement.querySelector('.cv-to'); to.scrollIntoView({ block: 'center' }); to.focus(); to.select(); }, `Change the weight of ${name}`)); table.append(l);
+      }
+      if (!table.children.length) table.append(el('p', 'hint', 'Not in the standard list. Add it to yours above.'));
+    };
+    find.addEventListener('input', draw); draw(); std.append(find, table, el('p', 'hint', 'Weights are from the USDA’s FoodData Central. Brands and how full you pack a cup make a difference, so a kitchen scale beats any chart.')); g.append(std);
+  }
+
   async function openSettings() {
     if (state.view === 'edit' && !guard()) return;
     state.view = 'settings';
     $('.workroom').hidden = true; $('#tags-view').hidden = true; $('#settings-view').hidden = false;
     history.replaceState(null, '', '#settings');
     renderTabs();
-    await loadSettings();
+    await Promise.all([loadSettings(), loadConversions()]);
     renderSettings();
   }
 
@@ -1518,6 +1558,8 @@
         catch (e) { toast(e.message, true); } finally { sv.disabled = false; sv.textContent = '2. Save token'; }
       });
     }
+
+    conversionSettings(group('Kitchen conversions', 'For your recipes. They are saved in your website’s files, so they go live when you publish them.'));
 
     // Website (writes to the site's own files)
     const g5 = group('Website', 'These edit files inside your site folder (_config.yml and assets/js/chat.js). They show up as changed files in the git panel, so commit and push them like any other edit.');
@@ -1712,7 +1754,7 @@
   (async function init() {
     try {
       state.schema = await api('/api/schema');
-      await loadSettings();
+      await loadSettings(); loadConversions();
       if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; warnToken(); }
       if (!state.schema.repoExists) {
         const b = $('#banner'); b.hidden = false;

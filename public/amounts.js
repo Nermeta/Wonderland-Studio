@@ -2,7 +2,8 @@
  * Kitchen amounts: reads "1½ cups" or "2 tbsp + 1 tsp", converts, and shares a total between ingredients.
  * Used by recipe.js. Wonderland Studio keeps an identical copy (public/amounts.js); change both.
  *
- * Volume and weight only convert into each other for an ingredient that says how, like "1 cup = 110 g".
+ * Volume and weight only convert into each other for an ingredient whose weight is known: from its own box
+ * ("1 cup = 110 g"), from your list (_data/conversions.json, edited in the Studio's Settings), or from STANDARD below.
  */
 (function (root) {
   const FRAC = { '¼': 1 / 4, '½': 1 / 2, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8 };
@@ -15,15 +16,24 @@
   ];
   const COUNTS = 'servings?|scoops?|handfuls?|pieces?|slices?|parts?';
   const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?\\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[¼½¾⅓⅔⅛⅜⅝⅞])';
-  const NAMES = UNITS.map(u => u[0]).join('|') + '|' + COUNTS;
-  const ONE = `${NUM}\\s*(?:${NAMES})(?![a-z])\\.?`, SUM = `${ONE}(?:\\s*\\+\\s*${ONE})*`;
+  let own = { weights: new Map(), units: [] }; // yours: weights by name in grams a cup, units as UNITS plus their name
+  let NAMES, ONE, SUM, SPAN, SPANS, COUNTED; // patterns that know every unit, yours included
+  const patterns = () => {
+    NAMES = [...own.units, ...UNITS].map(u => u[0]).join('|') + '|' + COUNTS;
+    ONE = `${NUM}\\s*(?:${NAMES})(?![a-z])\\.?`; SUM = `${ONE}(?:\\s*\\+\\s*${ONE})*`;
+    SPAN = `${NUM}(?:\\s*(?:${NAMES})(?![a-z])\\.?)?`; SPANS = `(?:(?:up to|at most)\\s+)?${SPAN}(?:\\s*(?:to|-|–|\\+)\\s*${SPAN})*`;
+    COUNTED = new RegExp(`^(?:cups?|pints?|quarts?|${COUNTS}${own.units.map(u => '|' + u[0]).join('')})$`, 'i');
+  };
+  patterns();
+  const mine = name => own.units.find(x => new RegExp(`^(?:${x[0]})$`, 'i').test(name));
+  const plural = (word, n) => { if (!COUNTED.test(word)) return word; const u = mine(word), one = u ? u[4] : word.replace(/s$/i, ''); return n > 1.01 ? one + (/(?:ch|sh|x|s)$/.test(one) ? 'es' : 's') : one; };
 
   const number = t => t.trim().split(/\s+/).reduce((sum, part) => {
     const f = part.match(/^(\d+)\/(\d+)$/); if (f) return sum + (+f[2] ? f[1] / f[2] : 0);
     const last = FRAC[part.slice(-1)]; return sum + (last ? last + (parseFloat(part) || 0) : parseFloat(part) || 0);
   }, 0);
   const unit = name => {
-    const u = UNITS.find(x => new RegExp(`^(?:${x[0]})$`, 'i').test(name)); if (u) return { kind: u[1], show: u[2], size: u[3] };
+    const u = mine(name) || UNITS.find(x => new RegExp(`^(?:${x[0]})$`, 'i').test(name)); if (u) return { kind: u[1], show: u[2], size: u[3] };
     return { kind: 'count', show: 'count', size: 1, word: name.toLowerCase().replace(/s$/, '') };
   };
 
@@ -78,10 +88,12 @@
    * How one ingredient converts inside a row: what one unit of each kind is worth in the row's own unit.
    * "1 cup = 110 g" links its volume and weight. In a row that counts servings, its amount is one serving.
    */
-  function links(info, total) {
+  function links(info, total, name) {
     const worth = { [total.kind]: 1 }, sides = String(info || '').split('=').map(s => read(s)).filter(Boolean);
     if (total.kind === 'count' && sides[0] && sides[0].kind !== 'count' && sides[0].value) worth[sides[0].kind] = 1 / sides[0].value;
     if (sides.length > 1 && sides[0].value && sides[1].value) for (const [a, b] of [sides, [sides[1], sides[0]]]) if (worth[a.kind] && !worth[b.kind]) worth[b.kind] = worth[a.kind] * a.value / b.value;
+    const g = weightOf(name); // 1 g is 48 / g teaspoons
+    if (g && worth.volume && !worth.weight) worth.weight = worth.volume * 48 / g; else if (g && worth.weight && !worth.volume) worth.volume = worth.weight * g / 48;
     return worth;
   }
   /** Ways this ingredient's amount can be shown, the row's own first. */
@@ -129,7 +141,6 @@
     });
     return { info: info.trim(), ifs, max };
   }
-  const SPAN = `${NUM}(?:\\s*(?:${NAMES})(?![a-z])\\.?)?`, SPANS = `(?:(?:up to|at most)\\s+)?${SPAN}(?:\\s*(?:to|-|–|\\+)\\s*${SPAN})*`;
   /** Puts one amount in place of another: ("1 cup, packed", "½") → "½ cup, packed". */
   function swap(base, alt) {
     const was = String(base || '').match(new RegExp(`^${SPANS}`, 'i')), to = String(alt || '').trim();
@@ -138,7 +149,7 @@
     if (!new RegExp(`(?:${NAMES})\\.?$`, 'i').test(to)) { // only a number: keep the unit it had
       unit = (was[0].match(new RegExp(`(?:${NAMES})(?![a-z])`, 'gi')) || []).pop() || '';
       const many = number(to.match(new RegExp(`${NUM}$`))[0]) > 1;
-      if (new RegExp(`^(?:cup|pint|quart|${COUNTS})s?$`, 'i').test(unit)) unit = unit.replace(/s$/i, '') + (many ? 's' : '');
+      unit = plural(unit, many ? 2 : 1);
     }
     return `${to}${unit ? ' ' + unit : ''}${rest ? (/^[,;.)]/.test(rest) ? '' : ' ') + rest : ''}`;
   }
@@ -151,10 +162,10 @@
     return { ...(read(m[0]) || { kind: 'each', show: 'each', size: 1, word: '', value: number(m[0]) }), rest: rest.trim() };
   }
   const say = (value, show, word) => (show === 'each' ? near(value) : show === 'us' && value > 0.01 && value < 0.12 ? 'a pinch' : show === 'us' && value > 0.1 && value < 0.2 ? '⅛ tsp' : write(value, show, word));
-  /** Everything an amount says about itself: "1 cup = 96 g" holds 48 tsp and 96 g. */
-  function holds(text) {
+  /** Everything an amount says about itself: "1 cup = 96 g" holds 48 tsp and 96 g, and so does "1 cup" of something with a known weight. */
+  function holds(text, name) {
     const map = {}; for (const side of String(text || '').split('=')) { const a = first(side); if (a && !(a.kind in map)) map[a.kind] = a.value; }
-    return map;
+    return known(map, name);
   }
 
   /** What ratios add to an amount, in its own unit. Each is { per, amt, less, has }, `has` being what the other ingredient holds. Null if one can't be worked out. */
@@ -168,12 +179,12 @@
     return sum;
   }
   /** An amount after its ratios: { text, map }, or null if it can't be worked out. No amount of its own means it is all ratio. */
-  function vary(text, ratios) {
+  function vary(text, ratios, name) {
     const own = first(text); if (text && !own) return null;
-    const a = own || { ...first(ratios[0].amt), value: 0, rest: (first(ratios[0].amt) || {}).rest }, map = own ? holds(text) : { [a.kind]: 1 }; if (!a.kind) return null;
+    const a = own || { ...first(ratios[0].amt), value: 0, rest: (first(ratios[0].amt) || {}).rest }, map = own ? holds(text, name) : known({ [a.kind]: 1 }, name); if (!a.kind) return null;
     const by = shift(a.kind, map, text, ratios); if (by == null) return null;
     const value = Math.max(0, a.value + by), rest = (a.rest || '').replace(/^=\s*[^,;(]*/, '').trim(), out = {};
-    for (const k in map) out[k] = own && a.value ? map[k] * value / a.value : k === a.kind ? value : 0;
+    for (const k in map) out[k] = own ? (a.value ? map[k] * value / a.value : k === a.kind ? value : 0) : map[k] * value;
     return { text: say(value, a.show, a.word) + (rest ? (/^[,;.)]/.test(rest) ? '' : ' ') + rest : ''), map: out, none: value < 0.01 };
   }
 
@@ -192,16 +203,93 @@
       return t.replace(/\u0001(\d+)\u0002/g, (m, i) => done[i]);
     }).join('');
   }
-  const unitFor = (u, n, space) => (space ? ' ' : '') + (new RegExp(`^(?:cup|pint|quart|${COUNTS})s?$`, 'i').test(u) ? u.replace(/s$/i, '') + (n > 1.01 ? 's' : '') : u);
+  const unitFor = (u, n, space) => (space ? ' ' : '') + plural(u, n);
   /** One amount made bigger or smaller, in the unit it was written in if that still measures well. */
   function grown(text, by) {
     const a = read(text), m = text.trim().match(new RegExp(`^(${NUM})\\s*(${NAMES})\\.?$`, 'i')), n = m && number(m[1]) * by;
     if (!a) return text;
     const whole = n && Math.abs(n - Math.round(n)) < 0.01, part = n && Object.values(FRAC).some(f => Math.abs(n % 1 - f) < 0.012);
-    if (m && a.show === 'us' && (whole || part) && !(unit(m[2]).size <= 3 && a.value * by >= 12 - 1e-6)) return near(n) + unitFor(m[2], n, true);
+    if (m && (a.show === 'us' || mine(m[2])) && (whole || part) && !(!mine(m[2]) && unit(m[2]).size <= 3 && a.value * by >= 12 - 1e-6)) return near(n) + unitFor(m[2], n, true);
     return say(a.value * by, a.show, a.word);
   }
 
-  const api = { whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
+  // Grams in a US cup: "grams:name,other name". Measured by the USDA (FoodData Central, public domain), collected by
+  // github.com/KaladinX/cooking-density (MIT). A kind of flour or a fuller cup can differ, which is what your own list is for.
+  const STANDARD = "125:all purpose flour,all-purpose flour,ap flour,plain flour,white flour,flour,wheat flour,plain white flour" +
+    "|125:self rising flour,self-rising flour,self raising flour,self-raising flour|137:bread flour,strong flour,strong white flour,strong bread flour|137:cake flour,soft flour" +
+    "|120:whole wheat flour,wholemeal flour,whole-grain flour,wholewheat flour,whole grain wheat flour,wholemeal plain flour|102:rye flour,medium rye flour" +
+    "|158:rice flour,white rice flour|104:oat flour|95:almond flour,almond meal,ground almonds|128:cornstarch,corn starch,cornflour,maize starch" +
+    "|157:cornmeal,yellow cornmeal,corn meal,degermed cornmeal|200:granulated sugar,sugar,white sugar,table sugar,white granulated sugar,cane sugar,regular sugar" +
+    "|220:brown sugar,light brown sugar,dark brown sugar,soft brown sugar,packed brown sugar|120:powdered sugar,confectioners sugar,confectioners' sugar,icing sugar,10x sugar" +
+    "|202:turbinado sugar,raw sugar,sugar in the raw,demerara sugar|339:honey,runny honey,liquid honey|315:maple syrup,pure maple syrup" +
+    "|341:light corn syrup,corn syrup,white corn syrup|337:molasses,blackstrap molasses|227:butter,salted butter|205:vegetable shortening,shortening,white vegetable fat,crisco" +
+    "|216:olive oil,extra virgin olive oil,extra-virgin olive oil,evoo,virgin olive oil|218:vegetable oil,cooking oil,refined soybean oil|218:canola oil,rapeseed oil" +
+    "|218:coconut oil|216:peanut oil,groundnut oil|218:sesame oil|244:whole milk,milk,full-fat milk,full fat milk,full cream milk,homogenised milk,homogenized milk,3.25% milk" +
+    "|245:skim milk,skimmed milk,nonfat milk,non-fat milk,fat-free milk,fat free milk|245:buttermilk,cultured buttermilk,lowfat buttermilk|252:evaporated milk" +
+    "|306:sweetened condensed milk,condensed milk|120:nonfat dry milk,skim milk powder,powdered milk,milk powder,dry milk powder,nonfat milk powder" +
+    "|238:heavy cream,heavy whipping cream,36% cream|240:light cream,coffee cream,table cream|230:sour cream,soured cream" +
+    "|245:plain yogurt,yogurt,yoghurt,natural yogurt,plain yoghurt,whole milk yogurt|232:cream cheese|210:cottage cheese,creamed cottage cheese|246:ricotta cheese,ricotta" +
+    "|113:cheddar cheese,cheddar,shredded cheddar,grated cheddar|113:mozzarella cheese,mozzarella,shredded mozzarella" +
+    "|100:parmesan cheese,parmesan,grated parmesan,parmigiano reggiano (grated)|150:feta cheese,feta,crumbled feta|240:almond milk,almond drink,vanilla almond milk" +
+    "|243:soy milk,soymilk,soya milk,soy drink,soya drink|226:coconut milk,canned coconut milk|240:coconut cream" +
+    "|81:rolled oats,oats,old-fashioned oats,old fashioned oats,quick oats,porridge oats|156:steel cut oats,steel-cut oats,irish oats,pinhead oats,pinhead oatmeal" +
+    "|185:white rice,rice,long-grain rice,long grain white rice,long grain rice,uncooked rice,raw rice|185:brown rice,long-grain brown rice|158:cooked white rice,cooked rice" +
+    "|86:cocoa powder,unsweetened cocoa powder,cocoa,natural cocoa powder,cocoa (unsweetened)" +
+    "|182:semisweet chocolate chips,semi-sweet chocolate chips,chocolate chips,dark chocolate chips,chocolate chunks|170:white chocolate chips" +
+    "|173:mini chocolate chips,mini semisweet chocolate chips|93:shredded coconut,sweetened shredded coconut,flaked coconut" +
+    "|258:smooth peanut butter,peanut butter,creamy peanut butter|143:whole almonds,almonds|92:sliced almonds,flaked almonds|117:chopped walnuts,walnuts,english walnuts" +
+    "|109:chopped pecans,pecans|129:pumpkin seeds,pepitas|168:whole flaxseed,flaxseed,flax seeds,linseed,whole linseed|112:ground flaxseed,flaxseed meal,ground flax,linseed meal" +
+    "|145:raisins,dark raisins,sultanas|160:dried cranberries,craisins|148:blueberries,fresh blueberries|123:raspberries,fresh raspberries|144:blackberries,fresh blackberries" +
+    "|100:cranberries,fresh cranberries,whole cranberries,raw cranberries|166:sliced strawberries,strawberries|225:mashed bananas|244:unsweetened applesauce,applesauce" +
+    "|248:apple juice|245:canned pumpkin,pumpkin purée|128:chopped carrots,diced carrots,carrots|110:grated carrot,shredded carrots" +
+    "|124:zucchini,courgette,diced zucchini,chopped courgette,diced courgette|30:fresh spinach,spinach,baby spinach" +
+    "|145:green peas,peas,fresh peas,fresh green peas,garden peas,shelled peas,english peas,petits pois|134:frozen peas,frozen green peas,frozen petits pois" +
+    "|133:sweet potato,sweet potatoes,cubed sweet potato,diced sweet potato,raw sweet potato|328:mashed sweet potato,sweet potato purée,mashed sweet potatoes,sweet potato mash" +
+    "|152:chickpeas,garbanzo beans,garbanzos,canned chickpeas,cooked chickpeas,tinned chickpeas,chick peas,canned garbanzo beans|292:table salt,salt,fine salt,iodized salt" +
+    "|221:baking powder,double-acting baking powder|221:baking soda,bicarbonate of soda,bicarb soda,bicarb,sodium bicarbonate,bicarbonate soda" +
+    "|192:active dry yeast,dry yeast,baker's yeast,bakers yeast,yeast|208:vanilla extract,vanilla,pure vanilla extract|125:ground cinnamon,cinnamon|168:chia seeds,chia";
+  const key = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/\b(?:fresh|organic|unsalted|salted|softened|melted|cold|warm)\b/g, ' ').trim().split(/[\s-]+/).map(w => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')).join(' ');
+  const weights = STANDARD.split('|').map(x => { const [g, names] = x.split(':'); return { grams: +g, names: names.split(',') }; });
+  const standard = new Map(weights.flatMap(w => w.names.map(n => [key(n), w.grams])));
+  /** Grams in a cup of this ingredient, yours first, or null. Only for a name it knows: "almond butter" is not butter. */
+  const weightOf = name => (name ? own.weights.get(key(name)) || standard.get(key(name)) || null : null);
+  const known = (map, name) => {
+    const g = weightOf(name); if (g && map.volume != null && map.weight == null) map.weight = map.volume * g / 48; else if (g && map.weight != null && map.volume == null) map.volume = map.weight * 48 / g; return map;
+  };
+
+  /** Checks your own conversions: { weights: { Flour: "1 cup = 120 g" }, units: { stick: "8 tbsp" } }. Returns what is wrong, in plain words. */
+  function problems(list) {
+    const out = [], before = own, seen = new Set(), once = (k, name) => { if (seen.has(k)) out.push(`${name} is in the list twice.`); seen.add(k); };
+    own = { weights: new Map(), units: [] }; patterns(); // judged by the standard units alone
+    for (const [name, is] of Object.entries((list && list.units) || {})) {
+      const a = read(is); once('u ' + key(name), name);
+      if (!/^\p{L}[\p{L} '’-]{0,29}$/u.test(name)) out.push(`“${name}” can’t be the name of a measure. Use letters only, like stick.`);
+      else if (/^servings?$/i.test(name) || UNITS.some(u => new RegExp(`^(?:${u[0]})$`, 'i').test(name))) out.push(`“${name}” already has a standard meaning, so it can’t be changed.`);
+      if (!a || a.kind === 'count' || !(a.value > 0)) out.push(`${name}: “${is}” isn’t an amount I can read. Try 8 tbsp or 30 g.`);
+    }
+    for (const [name, is] of Object.entries((list && list.weights) || {})) {
+      const [v, w] = String(is).split('=').map(s => read(s)); once('w ' + key(name), name);
+      if (!/^\p{L}[^<>{}=:]{0,59}$/u.test(name)) out.push(`“${name}” can’t be an ingredient’s name here.`);
+      if (!v || !w || v.kind !== 'volume' || w.kind !== 'weight' || !(v.value > 0) || !(w.value > 0)) out.push(`${name}: “${is}” should be like 1 cup = 120 g.`);
+    }
+    own = before; patterns(); return out;
+  }
+  /** Uses your own conversions from here on. Anything that can't be read is left out. */
+  function custom(list) {
+    const units = [], map = new Map(), exact = new Set(Object.keys((list && list.weights) || {}).map(key)); own = { weights: map, units: [] }; patterns();
+    for (const [name, is] of Object.entries((list && list.units) || {})) if (!problems({ units: { [name]: is } }).length) {
+      const a = read(is), n = name.trim(); units.push([n.toLowerCase().replace(/ +/g, ' +') + '(?:es|s)?', a.kind, a.show, a.value, n]);
+    }
+    const main = name => weights.some(x => key(x.names[0]) === key(name)); // goes last, so it decides for the other names
+    for (const [name, is] of Object.entries((list && list.weights) || {}).sort((a, b) => main(a[0]) - main(b[0]))) if (!problems({ weights: { [name]: is } }).length) {
+      const [v, w] = is.split('=').map(s => read(s)), g = w.value * 48 / v.value, same = weights.find(x => x.names.some(n => key(n) === key(name)));
+      map.set(key(name), g); if (same) for (const n of same.names) if (!exact.has(key(n))) map.set(key(n), g); // rolled oats are also "oats"
+    }
+    own = { weights: map, units: units.sort((a, b) => b[0].length - a[0].length) }; patterns();
+  }
+  /** The conversions everyone has, to show in Settings. */
+  const measures = [['1 tbsp', '3 tsp'], ['1 cup', '16 tbsp'], ['1 fl oz', '2 tbsp'], ['1 pint', '2 cups'], ['1 quart', '4 cups'], ['1 tsp', '4.93 ml'], ['1 cup', '237 ml'], ['1 liter', '1000 ml'], ['1 oz', '28.35 g'], ['1 lb', '16 oz'], ['1 kg', '1000 g']];
+
+  const api = { custom, problems, weightOf, weights, measures, key, whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
   if (typeof module !== 'undefined') module.exports = api; else root.Amounts = api;
 })(this);
