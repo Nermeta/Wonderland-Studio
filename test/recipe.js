@@ -176,7 +176,10 @@ assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup
   const A = require('../public/amounts'), I = (t, tag) => ({ text: t, in: [], tag, name: t }), St = (no, text, holds, kids, x = {}) => ({ text, in: kids, src: { no, holds, many: true, cond: false, ...x } });
   const L = () => I('Milk', '{l}'), say = n => (n.in.length ? `${n.num ? n.num + ' ' : ''}${n.text}(${n.in.map(say).join(', ')})` : n.text), go = (egg, candy, own) => A.flow([St(3, 'mix', own ? ['{l}'] : [], [St(1, 'melt', ['{l}'], [...(candy ? [I('Red Hots')] : []), L()]), St(2, 'custard', ['{l}'], [...(egg ? [I('Egg')] : []), L()]), I('Sugar'), ...(own ? [L()] : [])])], ['{l}']).map(say).join();
   assert.deepStrictEqual([go(1, 1), go(1, 0), go(0, 1), go(0, 0)], ['3 mix(2 custard(1 melt(Red Hots, Milk), Egg), Sugar)', '2 mix(1 custard(Egg, Milk), Sugar)', '2 mix(1 melt(Red Hots, Milk), Sugar)', 'mix(Milk, Sugar)'].map(t => t));
-  assert.strictEqual(go(1, 1, 1), '3 mix(2 custard(1 melt(Red Hots, Milk, save some), Egg), Sugar, the rest of the Milk)'); assert.strictEqual(go(0, 0, 1), 'mix(Sugar, Milk)'); assert.strictEqual(go(1, 0, 1), '2 mix(1 custard(Egg, Milk, save some), Sugar, the rest of the Milk)');
+  assert.strictEqual(go(1, 1, 1), '3 mix(2 custard(1 melt(Red Hots, Milk, save some), Egg), Sugar, the rest of the Milk)'); assert.strictEqual(go(0, 0, 1), 'mix(Sugar, Milk)'); // topped off later: it waits for that step when the earlier ones are skipped
+  const top = egg => A.flow([St(4, 'top off', ['{l}'], [St(3, 'mix', [], [St(1, 'melt', ['{l}'], [L()]), St(2, 'custard', ['{l}'], [...(egg ? [I('Egg')] : []), L()]), I('Sugar')]), L()])], ['{l}']).map(say).join();
+  assert.deepStrictEqual([top(0), top(1)], ['2 top off(1 mix(Sugar), Milk)', '3 top off(2 mix(1 custard(Egg, Milk, save some), Sugar), the rest of the Milk)']);
+ assert.strictEqual(go(1, 0, 1), '2 mix(1 custard(Egg, Milk, save some), Sugar, the rest of the Milk)');
 }
 { // boxes from A to Z; picks, conditions and reminders stay with their box
   const n = R.sorted(R.parse('~~~ choices\nOats: 1 cup\nTop (pick any)\n- None\n- vanilla: 10 g\n- Éclair\n- 10 nuts\n- 2 nuts\n- Apple (vanilla: ½)\n- My own\n~~~\n\n~~~ combinations\nA: vanilla, Apple\n~~~\n\n~~~ steps\n- mix\n  - {Oats}\n  - {Top}\n  - {vanilla}\n~~~\n\n<!-- remember\nTop / vanilla: split\n-->'));

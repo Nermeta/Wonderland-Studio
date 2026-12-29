@@ -309,7 +309,7 @@
   /**
    * An ingredient in more than one step goes through them in order: melted into the liquid first, then that liquid into the custard.
    * roots: { text, in, tag, name, src }, with tag on what a shared slot gave, and src on a step: { no, holds: [tags written in it], many, cond }.
-   * A step where only the shared ingredient is left is skipped. A later step that already gets it and asks for it again gets the rest.
+   * A step where only the shared ingredient is left, and no other step goes in, is skipped. A later step that already gets it and asks for it again gets the rest.
    */
   function flow(roots, tags) {
     const top = { in: roots };
@@ -317,9 +317,12 @@
       const mine = n => n.tag === T, has = n => mine(n) || n.in.some(has), leaf = n => n.tag || !n.in.length;
       const skip = n => { n.in = n.in.flatMap(c => {
         if (leaf(c)) return [c]; skip(c); const s = c.src;
-        return s && s.holds.includes(T) && s.many && !s.cond && c.in.every(has) ? c.in.map(x => (mine(x) ? { ...x, passed: true } : x)) : [c];
+        return s && s.holds.includes(T) && s.many && !s.cond && c.in.every(mine) ? c.in.map(x => (mine(x) ? { ...x, passed: true } : x)) : [c];
       }); };
       skip(top);
+      const asks = n => n.in.some(c => (mine(c) ? !c.passed : !leaf(c) && asks(c))); // a step that asks for it gets it, not the one after a skipped step
+      const drop = n => { n.in = n.in.filter(c => { if (mine(c)) return !c.passed; if (leaf(c)) return true; const had = c.in.length; drop(c); return c.in.length || !had; }); };
+      if (asks(top)) drop(top);
       const at = [], find = n => { for (const c of n.in) if (!leaf(c)) find(c); if (n.in.some(mine)) at.push(n); }; find(top);
       const under = (n, x) => n === x || (!leaf(n) && n.in.some(c => under(c, x)));
       let cur = null, first = [];
