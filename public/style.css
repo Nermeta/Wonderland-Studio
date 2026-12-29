@@ -619,7 +619,7 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .optional .rf-label { background: none; border: 1px dashed var(--edge); }
 .rf-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .5rem; }
 .rf-tile { border: 1px solid var(--edge); border-radius: 8px; background: var(--box); padding: .4rem .5rem; min-height: 60px; min-width: 0; color: var(--text); font: 400 .9rem var(--body); text-align: left; }
-.optional .rf-tile { border-style: dashed; } .rf-tile.cook { background: #33172a; }
+.optional .rf-tile { border-style: dashed; } .rf-tile.prep { background: #33172a; } .rf-tile .first { color: var(--lit); font-style: italic; }
 .rf-tile:focus-within { border-color: var(--lit); }
 .rf-tile input, .rf-amount { border: 0; background: transparent; box-shadow: none; padding: .15rem .25rem; width: 100%; } .rf-tile .rf-on { font-weight: 600; } .rf-tile .rf-oi { font-size: .88rem; color: #cfc6de; }
 .rf-tile.always { display: flex; align-items: center; min-height: 0; grid-column: 1 / -1; }
@@ -629,8 +629,7 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .rf-add { background: none; border-style: dashed; color: var(--lit); cursor: pointer; text-align: center; } .rf-add:hover { background: var(--box); } .rf-add.has { color: var(--text); }
 .rf-tools { display: flex; justify-content: space-between; align-items: center; }
 .rf-label .rf-tools { justify-content: flex-start; } .rf-label .rf-x { color: #fff; }
-.rf-cook { font: 400 .78rem var(--body); padding: .15rem .5rem; border-radius: 99px; border: 1px solid transparent; background: none; color: #a99fbb; cursor: pointer; }
-.rf-cook:hover { border-color: var(--edge); } .rf-cook[aria-pressed=true] { background: var(--lit); color: #2a0d1b; }
+.rf-tile .rf-prep { flex: 1; min-width: 0; font-size: .82rem; font-style: italic; color: var(--lit); } .rf-prep::placeholder { color: #a99fbb; }
 .rf-x { width: 1.8rem; height: 1.8rem; background: none; border: 1px solid transparent; border-radius: 4px; color: #a99fbb; font-size: 1rem; cursor: pointer; }
 .rf-x:hover, .rf-x:focus-visible { color: #fff; border-color: currentColor; }
 .rf-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; align-items: center; } .rf-no { color: var(--lit); min-width: 1.2rem; text-align: center; }

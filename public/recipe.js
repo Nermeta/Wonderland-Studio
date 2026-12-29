@@ -5,7 +5,8 @@
 (function (root) {
   const RULES = ['pick one', 'pick any', 'optional', 'always'];
   const low = s => String(s).trim().toLowerCase();
-  const COOK = /\s*\(cook first\)/i;
+  const PREP = /\s*\(([^()]+?) first\)/i; // "(melt first)": something to do to one ingredient before it goes in
+  const prepOf = t => (t.match(PREP) || [])[1] || '';
   const ANY = 'Anything else';
 
   function parse(body) {
@@ -21,7 +22,7 @@
       if (o && rows.length) {
         const info = o[2] || '', row = rows[rows.length - 1];
         if (low(o[1]) === 'my own') row.own = true;
-        else row.opts.push({ name: o[1].trim(), info: info.replace(COOK, '').trim(), cook: COOK.test(info) });
+        else row.opts.push({ name: o[1].trim(), info: info.replace(PREP, '').trim(), prep: prepOf(info) });
         continue;
       }
       const r = l.match(/^(.+?)(?:\s*\((pick one|pick any|optional)\))?\s*(?::\s*(.*))?$/i);
@@ -72,7 +73,8 @@
       choices.push(line(r.name) + (r.rule === 'always' ? '' : ` (${r.rule})`) + (line(r.info) ? `: ${line(r.info)}` : ''));
       if (r.rule === 'always') continue;
       for (const o of r.opts.filter(o => line(o.name))) {
-        const info = [line(o.info), o.cook ? '(cook first)' : ''].filter(Boolean).join(' ');
+        const prep = line(o.prep).replace(/[()]/g, '').replace(/\s+first$/i, '');
+        const info = [line(o.info), prep ? `(${prep} first)` : ''].filter(Boolean).join(' ');
         choices.push(`- ${line(o.name)}${info ? ': ' + info : ''}`);
       }
       if (r.own) choices.push('- My own');
@@ -129,8 +131,8 @@
         const said = (l.match(/\((pick one|pick any|optional)\)/i) || [])[1];
         const row = { name: clean(l.replace(/\(.*?\)/g, '')), rule: said ? low(said) : /topping|extra|garnish|optional/i.test(l) ? 'optional' : 'pick one', info: '', opts: [], own: false };
         for (const t of items) {
-          const cook = COOK.test(t), x = t.replace(COOK, ''), a = x.match(AMOUNT), at = x.indexOf(':');
-          row.opts.push(at > 0 ? { name: clean(x.slice(0, at)), info: x.slice(at + 1).trim(), cook } : a ? { name: cap(clean(a[2])), info: a[1].trim(), cook } : { name: clean(x), info: '', cook });
+          const prep = prepOf(t), x = t.replace(PREP, ''), a = x.match(AMOUNT), at = x.indexOf(':');
+          row.opts.push(at > 0 ? { name: clean(x.slice(0, at)), info: x.slice(at + 1).trim(), prep } : a ? { name: cap(clean(a[2])), info: a[1].trim(), prep } : { name: clean(x), info: '', prep });
         }
         m.rows.push(row); continue;
       }
@@ -188,20 +190,22 @@
     function tile(r, i, o) {
       const on = combo && combo.picks.some(p => p.opt === o);
       if (combo) {
-        const b = btn('', 'rf-tile pick' + (on ? ' on' : '') + (o.cook ? ' cook' : ''), () => {
+        const b = btn('', 'rf-tile pick' + (on ? ' on' : '') + (o.prep ? ' prep' : ''), () => {
           combo.picks = combo.picks.filter(p => p.opt !== o && !(!on && r.rule === 'pick one' && p.row === r));
           if (!on) combo.picks.push({ row: r, opt: o });
           redraw(); const again = host.querySelectorAll('.rf-tile.pick')[at]; if (again) again.focus();
         });
         const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
-        b.setAttribute('aria-pressed', on); b.append(el('b', '', o.name), el('span', '', o.info)); return b;
+        b.setAttribute('aria-pressed', on); b.append(el('b', '', o.name), el('span', '', o.info)); if (o.prep) b.append(el('span', 'first', `${o.prep} first`)); return b;
       }
-      const t = el('div', 'rf-tile' + (o.cook ? ' cook' : ''));
+      const t = el('div', 'rf-tile' + (o.prep ? ' prep' : ''));
       const name = input(o.name, 'Ingredient', v => { o.name = v; }, /[:,]/g, 'rf-on'), info = input(o.info, 'amount', v => { o.info = v; }, null, 'rf-oi');
-      const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', cook: false }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
+      const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', prep: '' }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
       enter(name, () => info.focus()); enter(info, next);
-      const cook = btn('Cook first', 'rf-cook', () => { o.cook = !o.cook; redraw(); }, 'Cook this one first'); cook.setAttribute('aria-pressed', !!o.cook);
-      const tools = el('div', 'rf-tools'); tools.append(cook, btn('×', 'rf-x', () => {
+      const prep = input(o.prep, 'do first?', v => { o.prep = v; t.classList.toggle('prep', !!v.trim()); }, /[()]/g, 'rf-prep');
+      prep.title = 'Something to do to this ingredient first, like melt, toast or soak overnight. It becomes its own step.'; prep.setAttribute('aria-label', `Do first to ${o.name || 'this ingredient'}`);
+      prep.setAttribute('list', 'rf-preps'); enter(prep, next);
+      const tools = el('div', 'rf-tools'); tools.append(prep, btn('×', 'rf-x', () => {
         r.opts.splice(r.opts.indexOf(o), 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.opt !== o); redraw();
       }, `Remove ${o.name || 'this box'}`));
       t.append(name, info, tools); return t;
@@ -235,14 +239,14 @@
       const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount');
       if (r.rule === 'always') { const t = el('div', 'rf-tile always'); t.append(amount); tiles.append(t); row.append(lab, tiles); return row; }
       r.opts.forEach(o => tiles.append(tile(r, i, o)));
-      tiles.append(btn('+ Add a box', 'rf-tile rf-add', () => { r.opts.push({ name: '', info: '', cook: false }); redraw(`[data-row="${i}"] .rf-on`); }));
+      tiles.append(btn('+ Add a box', 'rf-tile rf-add', () => { r.opts.push({ name: '', info: '', prep: '' }); redraw(`[data-row="${i}"] .rf-on`); }));
       const own = btn(r.own ? 'My own: ________  ×' : '+ “My own” blank', 'rf-tile rf-add' + (r.own ? ' has' : ''), () => { r.own = !r.own; redraw(); }, r.own ? 'Take away the blank' : 'Leave a blank to write in');
       tiles.append(own); const right = el('div', 'rf-right'); right.append(tiles, amount);
       row.append(lab, right); return row;
     }
 
     function drawChart() {
-      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Nothing to choose in this recipe? Skip to the steps.');
+      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. “Do first?” is for things like melt, toast or soak overnight. Nothing to choose in this recipe? Skip to the steps.');
       if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
         const bar = el('div', 'rf-pills'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What you are editing');
         const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
@@ -261,8 +265,11 @@
         done.append(btn('Done', 'btn-mini', () => { combo = null; if (!c.name.trim() && !c.picks.length && !c.extra.length) m.combos.splice(m.combos.indexOf(c), 1); redraw(); }), btn('Delete this combination', 'linkish', () => { m.combos.splice(m.combos.indexOf(c), 1); combo = null; redraw(); }));
         card.append(name, other, done); s.append(card);
       }
+      const known = el('datalist'); known.id = 'rf-preps';
+      for (const w of new Set([...m.rows.flatMap(r => r.opts.map(o => (o.prep || '').trim())).filter(Boolean), 'cook', 'melt', 'toast', 'soak overnight', 'chop', 'chill'])) { const o = el('option'); o.value = w; known.append(o); }
+      s.append(known);
       m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
-      if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', cook: false }], own: false }); redraw('.rf-label .rf-name'); }));
+      if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); redraw('.rf-label .rf-name'); }));
       return s;
     }
 
@@ -335,7 +342,7 @@
       ta.addEventListener('paste', e => { const t = pastedList(e.clipboardData); if (t) { e.preventDefault(); ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end'); } });
       const go = el('div', 'rf-foot');
       go.append(btn('Make my chart', 'btn btn-primary', () => { if (!ta.value.trim()) return ta.focus(); m = fromNotes(ta.value); begun = true; redraw(); }),
-        btn('Start with an empty chart', 'btn', () => { begun = true; m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', cook: false }], own: false }); draw(); after(); host.querySelector('.rf-name').focus(); }),
+        btn('Start with an empty chart', 'btn', () => { begun = true; m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); draw(); after(); host.querySelector('.rf-name').focus(); }),
         btn('Just steps, nothing to choose', 'btn', () => { begun = true; m.steps.push({ text: '', in: [] }); draw(); after(); host.querySelector('.rf-do').focus(); }));
       s.append(el('h4', '', 'Already have it written down?'), el('p', 'hint', 'Paste it here, from Google Docs or anywhere. Each heading with a list under it becomes a row of boxes.'), ta, go);
       return s;

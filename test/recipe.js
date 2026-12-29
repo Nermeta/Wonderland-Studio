@@ -9,6 +9,8 @@ Body (pick one)
 - My own
 Sweetener (pick one): to taste
 - White sugar: ⅓ cup
+- Dates: 1 cup (soak overnight first)
+- Butter: (melt first)
 - Monk fruit: 5 tbsp
 - Monk fruit + agave: 2 tbsp + 2 tbsp
 Oats: ½ cup
@@ -37,11 +39,12 @@ Keep it cold.`;
 
 const m = R.parse(text);
 assert.strictEqual(R.write(m), text, 'a recipe comes back exactly as it was');
-assert.deepStrictEqual(m.rows.map(r => [r.name, r.rule, r.info, r.opts.length, r.own]), [['Body', 'pick one', '', 2, true], ['Sweetener', 'pick one', 'to taste', 3, false], ['Oats', 'always', '½ cup', 0, false]]);
+assert.deepStrictEqual(m.rows.map(r => [r.name, r.rule, r.info, r.opts.length, r.own]), [['Body', 'pick one', '', 2, true], ['Sweetener', 'pick one', 'to taste', 5, false], ['Oats', 'always', '½ cup', 0, false]]);
 assert.deepStrictEqual(m.combos[0].picks.map(p => p.opt.name), ['Custard', 'Monk fruit'], 'the exact name wins over a longer one');
 assert.deepStrictEqual(m.combos[0].extra, ['pretzels', 'sea salt']);
 assert.deepStrictEqual(m.steps.map(s => s.text), ['melt', 'blend', 'stir in', 'freeze'], 'steps are in the order you do them');
 assert.deepStrictEqual(R.check(m), []);
+assert.deepStrictEqual([m.rows[0].opts[1].prep, ...m.rows[1].opts.slice(1, 3).map(o => `${o.info}|${o.prep}`)], ['cook', '1 cup|soak overnight', '|melt']);
 
 m.rows[0].opts[1].name = 'Egg custard'; // a renamed box stays in its combinations
 assert.ok(R.write(m).includes('Caramel: Egg custard, Monk fruit, pretzels, sea salt'));
