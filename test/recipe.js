@@ -130,4 +130,8 @@ assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1
   assert.strictEqual(R.write(R.lift(R.parse(out))), out); assert.ok(!/Fat/.test(R.check(n).join(' ')));
   assert.ok(!/Not used/.test(R.check(R.parse('~~~ choices\nTop (pick any)\n- Nuts\n- Seeds\n~~~\n\n~~~ steps\n- mix\n  - {Nuts}\n  - {Seeds}\n~~~')).join(' ')));
 }
+{ // a combination can say how much of each flavor
+  const text = '~~~ choices\nFlavors (pick any): ½ cup\n- Mint\n- Cocoa\nBase (pick one)\n- Milk\n~~~\n\n~~~ combinations\nMint chip: 2 tbsp Mint, Cocoa, 1 cup Milk\n~~~', n = R.parse(text), c = n.combos[0];
+  assert.deepStrictEqual(c.picks.map(p => [p.opt.name, p.amt]), [['Mint', '2 tbsp'], ['Cocoa', undefined]]); assert.deepStrictEqual(c.extra, ['1 cup Milk']); assert.strictEqual(R.write(n), text);
+}
 console.log('recipe tests passed');

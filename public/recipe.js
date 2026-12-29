@@ -101,13 +101,15 @@
     return { makes, rows, combos, before, steps, notes };
   }
 
+  /** Rows where a combination can say how much of each box it uses. */
+  const ownAmount = r => r.rule === 'share' || (r.rule === 'pick any' && !r.method);
   /** The box a combination's ingredient means: the same name, or the only one that starts with it (as the website does). */
   function find(rows, item) {
     const all = rows.flatMap(r => r.opts.map(o => ({ row: r, opt: o })));
     const starts = all.filter(x => low(x.opt.name).startsWith(low(item)));
     const hit = all.find(x => low(x.opt.name) === low(item)) || (starts.length === 1 ? starts[0] : null); if (hit) return hit;
     const m = Amounts.lead(item), shared = m && find(rows, m[1]); // "2 tbsp Carrots", in a row that shares an amount
-    return shared && shared.row.rule === 'share' ? { ...shared, amt: m[0] } : null;
+    return shared && ownAmount(shared.row) ? { ...shared, amt: m[0] } : null;
   }
 
   /** Steps that no later step uses yet. */
@@ -134,7 +136,7 @@
     }
     block('choices', choices);
     block('combinations', m.combos.filter(c => line(c.name)).map(c => {
-      const picks = m.rows.flatMap(r => r.opts.flatMap(o => { const p = c.picks.find(x => x.opt === o); return p ? [(r.rule === 'share' && line(p.amt) ? line(p.amt) + ' ' : '') + line(o.name)] : []; }));
+      const picks = m.rows.flatMap(r => r.opts.flatMap(o => { const p = c.picks.find(x => x.opt === o); return p ? [(ownAmount(r) && line(p.amt) ? line(p.amt) + ' ' : '') + line(o.name)] : []; }));
       return `${line(c.name)}: ${[...picks, ...c.extra.map(line)].filter(Boolean).join(', ')}`.trim();
     }));
     const steps = m.before.map(line).filter(Boolean).map(l => l.replace(/^- /, ''));
@@ -403,8 +405,8 @@
         });
         const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
         b.setAttribute('aria-pressed', !!on); const g = given(o, combo.picks); b.append(el('b', '', o.name), el('span', '', g.by ? `${g.info}, with ${low(g.by)}` : o.info));
-        if (!on || r.rule !== 'share') return b;
-        const both = el('div', 'rf-both'), amt = input(on.amt || '', 'an even share', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
+        if (!on || !ownAmount(r)) return b;
+        const both = el('div', 'rf-both'), amt = input(on.amt || '', r.rule === 'share' ? 'an even share' : 'as written, or like 2 tbsp', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
       }
       const t = el('div', 'rf-tile');
       const name = input(o.name, 'Ingredient', v => {
