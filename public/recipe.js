@@ -70,6 +70,19 @@
     if (other && !reaches(from.t, s)) from.x.when = other; else from.t.in.splice(from.t.in.indexOf(from.x), 1); // a skipped step hands its rows to the next one by itself
     s.in.push({ text: `{${r.name}}`, when: [] });
   }
+  /** Everything in the recipe that fits what was typed for step s, best first: { kind, name, note, row, opt, step, at }. `at` is the step that has it already, `can` whether it can go in. */
+  function search(m, s, typed) {
+    const words = low(typed).split(/\s+/).filter(Boolean), out = []; if (!words.length) return out;
+    const rank = (name, also) => { const n = low(name); return n === low(typed) ? 0 : n.startsWith(low(typed)) ? 1 : words.every(w => n.includes(w)) ? 2 : words.every(w => `${n} ${low(also)}`.includes(w)) ? 3 : -1; };
+    const add = (name, also, x) => { const r = rank(name, also); if (r >= 0) out.push({ name, rank: r, ...x }); }, has = n => m.steps.find(t => t.in.some(x => x.text && low(x.text) === low(`{${n}}`)));
+    for (const row of m.rows.filter(r => r.name.trim() && !r.method)) {
+      const here = s.in.some(x => x.text && low(x.text) === low(`{${row.name}}`)), at = here ? s : has(row.name);
+      add(row.name, '', { kind: 'row', row, at, can: !at || (!here && !!rowFrom(m, s, row)) });
+      if (row.rule !== 'always') for (const opt of row.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`))) { const at = has(opt.name); add(opt.name, row.name, { kind: 'box', row, opt, at, can: !at }); }
+    }
+    const ends = loose(m.steps); m.steps.slice(0, m.steps.indexOf(s)).forEach((step, i) => { if (ends.includes(step) && step.text.trim()) add(step.text, `step ${i + 1}`, { kind: 'step', step, can: true }); });
+    return out.sort((a, b) => b.can - a.can || a.rank - b.rank);
+  }
   /** Do these picks make it happen? */
   const happens = (when, c) => Amounts.met(set(when), w => (w.extra ? c.extra.length > 0 : c.picks.some(p => (w.opt ? p.opt === w.opt : p.row === w.row && low(p.opt.name) !== 'none'))));
   const ifsOf = x => x.ifs || [];
@@ -301,7 +314,7 @@
     }
     return null;
   };
-  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, RULES, ANY };
+  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, search, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -604,11 +617,37 @@
       }
       if (m.combos.some(c => c.extra.length) && !used(ANY)) offer('Extras from combinations', { text: `{${ANY}}` });
       const ends = loose(m.steps); for (const t of m.steps.slice(0, i)) if (ends.includes(t)) offer(`Step ${m.steps.indexOf(t) + 1}`, { step: t });
-      const typed = el('input', 'rf-ing'); typed.type = 'text'; typed.placeholder = 'type another ingredient, then Enter'; typed.setAttribute('aria-label', `Type an ingredient for step ${i + 1}`);
+      const typed = el('input', 'rf-ing'), found = el('div', 'rf-found'), find = el('div', 'rf-find'); let hits = [], on = -1;
+      typed.type = 'text'; typed.autocomplete = 'off'; typed.placeholder = 'search, or type an ingredient'; typed.value = half.get(s) || ''; typed.setAttribute('aria-label', `Search or type an ingredient for step ${i + 1}`);
+      found.id = `rf-found-${i}`; found.setAttribute('role', 'listbox'); found.setAttribute('aria-label', 'What fits'); found.hidden = true;
+      for (const [k, v] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', found.id], ['aria-expanded', 'false']]) typed.setAttribute(k, v);
+      const shut = () => { found.hidden = true; typed.setAttribute('aria-expanded', 'false'); typed.removeAttribute('aria-activedescendant'); };
+      const mark = n => { on = n; found.querySelectorAll('[role=option]').forEach((o, k) => { o.setAttribute('aria-selected', k === on); if (k === on) { typed.setAttribute('aria-activedescendant', o.id); o.scrollIntoView({ block: 'nearest' }); } }); };
+      const take = h => {
+        if (h.kind === 'typed') { if (!put()) return; } else if (h.kind === 'step') s.in.push({ step: h.step }); else if (h.kind === 'row' && h.at) bringRow(m, s, h.row); else s.in.push({ text: `{${h.name}}` });
+        half.delete(s); redraw(`[data-step="${i}"] .rf-ing`);
+      };
+      const look = () => {
+        const v = typed.value.replace(/[{}]/g, '').trim(), all = v ? search(m, s, v) : []; found.replaceChildren(); if (!all.length) { hits = []; return shut(); }
+        hits = [...all.filter(h => h.can), { kind: 'typed', name: `Add “${v}” as typed` }];
+        const show = (h, k) => {
+          const o = el('div', 'rf-hit' + (h.kind === 'typed' ? ' typed' : '')), no = h.at && m.steps.indexOf(h.at) + 1;
+          o.append(el('b', '', h.name), el('span', '', [h.kind === 'row' ? (h.row.rule === 'always' ? 'always in it' : 'whole category') : h.kind === 'box' ? h.row.name : h.kind === 'step' ? `step ${m.steps.indexOf(h.step) + 1}` : '', h.at === s ? 'already here' : no ? `${h.can ? 'now' : 'already'} in step ${no}` : ''].filter(Boolean).join(', ')));
+          if (k == null) { o.classList.add('used'); return found.append(o); }
+          o.id = `rf-hit-${i}-${k}`; o.setAttribute('role', 'option'); o.addEventListener('click', () => take(h)); found.append(o);
+        };
+        hits.forEach(show); all.filter(h => !h.can).forEach(h => show(h)); found.hidden = false; typed.setAttribute('aria-expanded', 'true'); mark(0);
+      };
+      found.addEventListener('mousedown', e => e.preventDefault()); // keeps you in the box while you press one
+      typed.addEventListener('input', () => { half.set(s, typed.value); look(); }); typed.addEventListener('focus', look); typed.addEventListener('blur', shut);
+      typed.addEventListener('keydown', e => {
+        if (found.hidden) return; const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step) { e.preventDefault(); mark((on + step + hits.length) % hits.length); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(); }
+      });
       const put = () => { const v = typed.value.replace(/[{}]/g, '').trim(); if (!v || s.in.some(x => x.text && low(x.text) === low(v))) return false; s.in.push({ text: v }); return true; };
-      enter(typed, () => { if (put()) redraw(`[data-step="${i}"] .rf-ing`); });
-      typed.addEventListener('change', () => { if (typed.isConnected && put()) { typed.value = ''; changed(); settle(drawSteps); } });
-      more.append(typed); card.append(head, own.box, own.add, el('small', 'hint', 'What goes in'), chips, ...ifs, more); return card;
+      enter(typed, () => { if (!found.hidden && hits[on]) return take(hits[on]); if (put()) { half.delete(s); redraw(`[data-step="${i}"] .rf-ing`); } });
+      typed.addEventListener('change', () => { if (typed.isConnected && !hits.length && put()) { half.delete(s); typed.value = ''; changed(); settle(drawSteps); } });
+      find.append(typed, found); more.append(find); card.append(head, own.box, own.add, el('small', 'hint', 'What goes in'), chips, ...ifs, more); return card;
     }
 
     /** The merging table, as the page draws it, with row names where the picks will go. */
@@ -644,7 +683,7 @@
       trs.forEach(c => table.insertRow().append(...c)); tableAt.replaceChildren(table);
     }
 
-    let stepsAt;
+    let stepsAt; const half = new WeakMap(); // what is typed in a step's search box but not added yet
     function drawSteps() {
       const s = section('2', 'Your steps', 'What you do, in order. Tap what goes in, and the merging table builds itself underneath. “Only if…” is for a step you sometimes skip: your boxes in it move on to the next step. What you typed into it, or gave its own “only if…”, is left out.');
       s.append(remindAt); m.steps.forEach((x, i) => s.append(stepCard(x, i)));

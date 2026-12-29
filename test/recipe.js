@@ -152,4 +152,11 @@ assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup
   n = make('- blend\n  - {Body}\n  - {Flavors}'); row(n, 'Flavors').flag = 'simmer first'; const f = R.flagged(R.parse(R.write(n)))[0]; assert.deepStrictEqual([f.x.name, f.x === f.row], ['Flavors', true]);
   const s = R.giveStep(n, R.flagged(n)[0]); s.in.push({ text: 'sugar' }); assert.strictEqual(R.ownStep(n, R.flagged(n)[0]), s); assert.match(R.write(n), /- blend\n  - \{Body\}\n  - simmer\n    - \{Flavors\}\n    - sugar\n/);
 }
+{ // searching the recipe from a step
+  const n = R.parse('~~~ choices\nOats: 1 cup\nSwirl (pick any, method)\n- Mint way\nFlavors (pick any)\n- Mint\n- Peppermint\n- Berry\nMint oil (pick one)\n- Drops\n~~~\n\n~~~ steps\n- bake\n  - mint sugar\n    - {Mint}\n    - {Oats}\n~~~'), [first, bake] = n.steps;
+  const got = (s, t) => R.search(n, s, t).map(h => `${h.kind} ${h.name}${h.can ? '' : ' no'}`);
+  assert.deepStrictEqual(got(bake, 'mint'), ['row Mint oil', 'box Peppermint', 'box Drops', 'box Mint no']); assert.deepStrictEqual(got(bake, 'flav'), ['row Flavors', 'box Peppermint', 'box Berry', 'box Mint no']);
+  assert.deepStrictEqual(got(bake, 'oats'), ['row Oats']); assert.deepStrictEqual(got(first, 'oats'), ['row Oats no']); assert.deepStrictEqual([got(bake, ' '), got(bake, 'salt')], [[], []]);
+  bake.in = []; assert.ok(got(bake, 'mint').includes('step mint sugar'));
+}
 console.log('recipe tests passed');
