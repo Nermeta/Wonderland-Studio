@@ -5,7 +5,7 @@
 
   const state = {
     schema: null, cur: null,
-    items: [], meta: { suggestions: {}, skills: [], badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
+    items: [], meta: { suggestions: {}, skills: [], skillInfo: {}, badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
     slug: null, kind: null, values: {}, body: '', other: {}, warnings: [], mtime: null, file: '',
     newSlug: '', slugTouched: false,
     savedKey: '', pendingFile: null, pendingUrl: null,
@@ -71,6 +71,7 @@
       else if (f.type === 'bool') v[f.key] = f.default != null ? f.default : false;
       else if (f.type === 'select') v[f.key] = f.options.includes('in-progress') ? 'in-progress' : f.options[0];
       else if (f.key === 'date' && state.cur !== 'emblems') v[f.key] = today();
+      else if (f.type === 'ref') v[f.key] = (state.meta.suggestions[f.key] || [])[0] || ''; // the skill you logged last
       else v[f.key] = f.default != null ? String(f.default) : '';
     }
     return v;
@@ -144,7 +145,7 @@
     await loadVocab();
     const d = await api('/api/c/' + state.cur);
     state.items = d.items;
-    state.meta = { suggestions: d.suggestions, skills: d.skills, badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
+    state.meta = { suggestions: d.suggestions, skills: d.skills, skillInfo: d.skillInfo || {}, badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
     renderList();
   }
 
@@ -499,10 +500,16 @@
     const slugs = state.meta.skills.filter(s => s !== state.slug);
     const cur = state.values[f.key];
     const opts = ['', ...slugs, ...(cur && !slugs.includes(cur) ? [cur] : [])];
-    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc(o) : '— choose a skill —'}</option>`).join('');
+    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc((state.meta.skillInfo[o] || {}).title || o) : '— choose a skill —'}</option>`).join('');
     sel.value = cur || '';
-    sel.addEventListener('change', () => { state.values[f.key] = sel.value; afterChange(f.key); });
-    w.appendChild(sel);
+    const gets = el('small', 'hint');
+    const showGets = () => {
+      const s = state.meta.skillInfo[sel.value];
+      const all = s ? [s.domain, ...s.audience.map(a => a + ' audience'), ...s.tags].filter(Boolean) : [];
+      gets.textContent = all.length ? 'From this skill: ' + all.join(', ') : '';
+    };
+    sel.addEventListener('change', () => { state.values[f.key] = sel.value; showGets(); afterChange(f.key); });
+    w.append(sel, gets); showGets();
     return addHint(w, f);
   }
 
@@ -577,7 +584,9 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = mode === 'claude' ? 'Asking Claude…' : 'Thinking…';
     try {
-      const r = await api('/api/tags/suggest', json('POST', { mode, field, values: state.values, body: state.body }));
+      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a session already has its skill's tags
+      const values = given.length ? { ...state.values, tags: [...(state.values.tags || []), ...given] } : state.values;
+      const r = await api('/api/tags/suggest', json('POST', { mode, field, values, body: state.body }));
       listEl.innerHTML = '';
       if (!r.suggestions.length) { listEl.appendChild(el('span', 'hint', (field === 'skills' ? 'None of your existing skills match. Add skills by hand' + (state.claude ? ' or use Find with Claude above.' : '.') : 'No confident matches. Add tags by hand' + (state.claude && mode === 'local' ? ' or try Ask Claude.' : '.')))); return; }
       if (mode === 'claude') listEl.appendChild(el('span', 'sugg-note', 'Suggested by Claude. Dashed tags are new to your vocabulary.'));

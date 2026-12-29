@@ -335,11 +335,25 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
     }
   }
   const skills = c.id === 'chronicles' ? items.filter(i => i.kind === 'skill').map(i => i.slug).sort() : [];
-  if (c.id === 'chronicles') { suggestions.requires = skills; }
+  const skillInfo = {}; // what a study session takes from its skill
+  if (c.id === 'chronicles') {
+    suggestions.requires = skills;
+    const titleOf = Object.fromEntries(items.map(i => [i.slug, i.title]));
+    for (const i of items) {
+      if (i.error) continue;
+      const d = readDoc(c, i.slug).data;
+      if (i.kind === 'skill') skillInfo[i.slug] = { title: i.title, domain: String(d.domain || ''), audience: Tags.asList(d.audience), tags: Tags.asList(d.tags) };
+      else if (titleOf[d.parent]) Object.assign(i, { sub: titleOf[d.parent], status: '' });
+    }
+    const latest = items.filter(i => i.kind === 'session' && !i.error).sort((x, y) => y.date.localeCompare(x.date))[0];
+    const last = latest && readDoc(c, latest.slug).data.parent;
+    if (skillInfo[last]) suggestions.parent = [last]; // a new session starts on the skill you logged last
+  }
   res.json({
     items,
     suggestions,
     skills,
+    skillInfo,
     badges: c.id === 'emblems' ? listFiles(BADGE_DIR, /\.(png|jpe?g|webp|svg|gif)$/i) : [],
     covers: c.id === 'library' ? listFiles(COVER_DIR, /\.(jpe?g|png|webp)$/i) : [],
     badgePrefix: c.id === 'emblems' ? detectBadgePrefix(items) : null
