@@ -595,13 +595,28 @@ function pageUrl(c, slug) {
   const all = pages && pages.items.find(p => p.title.toLowerCase().includes(c.label.toLowerCase()) || p.url === `/${c.id}/` || p.url === `/${c.config}/`);
   return all ? all.url : '/';
 }
+/** Previews show your drafts on the website as it is now, so look for newer files first: at most once a minute, and never a reason to fail. */
+let lookedAt = 0;
+async function lookAtGitHub() {
+  if (!Hosted || Date.now() - lookedAt < 60e3) return;
+  lookedAt = Date.now(); await git(['fetch', '--prune', 'origin']).catch(e => console.error('Fetch for a preview failed: ' + e.message));
+}
+const newerFiles = () => Publish.newer().catch(() => ({ live: '', update: [], remove: [] })); // not connected to GitHub: use what is here
 app.post('/api/preview', wrap(async (req, res) => {
   needRepo();
   const c = byId(req.body.coll), slug = String(req.body.slug || '');
   const lib = byId('library');
   const books = onlineCovers() ? listDocs(lib).filter(b => b.isbn) : [];
   const covers = (await Promise.all(books.map(async b => [b.isbn, await Covers.find({ isbn: b.isbn, title: b.title, author: b.sub }).catch(() => null)]))).filter(x => x[1]);
-  await Preview.build(covers);
+  await lookAtGitHub();
+  const fresh = await newerFiles();
+  await Preview.build(covers, async dir => {
+    for (const p of fresh.remove) await fs.promises.rm(path.join(dir, p), { force: true });
+    if (!fresh.update.length) return;
+    const tar = dir + '.newer.tar';
+    try { await git(['archive', '--format=tar', '-o', tar, fresh.live, '--', ...fresh.update]); await require('util').promisify(require('child_process').execFile)('tar', ['-xf', tar, '-C', dir]); }
+    finally { await fs.promises.rm(tar, { force: true }); }
+  });
   const page = c && findFile(c, slug) ? pageUrl(c, slug) : '/';
   res.json({ page: Preview.BASE + page, home: Preview.BASE + '/' });
 }));
@@ -624,10 +639,17 @@ app.post('/api/render', (req, res) => {
 });
 
 // The website's own recipe drawing, so the quick preview matches the page
-app.get('/api/recipe-parts', (req, res) => {
-  const read = f => { try { return fs.readFileSync(path.join(REPO, 'assets', f), 'utf8'); } catch { return ''; } };
+app.get('/api/recipe-parts', wrap(async (req, res) => {
+  await lookAtGitHub();
+  const fresh = await newerFiles(), files = {};
+  for (const f of ['js/amounts.js', 'js/recipe.js', 'css/wonderland.css', 'css/recipe.css']) {
+    const p = 'assets/' + f;
+    if (fresh.update.includes(p)) files[f] = await git(['show', `${fresh.live}:${p}`]);
+    else try { files[f] = fs.readFileSync(path.join(REPO, p), 'utf8'); } catch { files[f] = ''; }
+  }
+  const read = f => files[f];
   res.json({ js: read('js/recipe.js') && `${read('js/amounts.js')}\nif (Amounts.custom) Amounts.custom(${JSON.stringify(conversions())});\n${read('js/recipe.js')}`, css: read('css/wonderland.css') + read('css/recipe.css') });
-});
+}));
 
 // ---------- badge upload ----------
 const upload = multer({
@@ -920,7 +942,10 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 });
 
 if (require.main === module && Hosted) {
-  hostedStore.restore().then(how => app.listen(PORT, HOST, () => console.log(`Wonderland Studio is online (site ${how}).`)))
+  hostedStore.restore().then(async how => { // the saved copy is as old as your last change, so bring it up to the live site
+    const note = await Publish.sync().catch(e => e.message); if (note) console.log('Not caught up: ' + note);
+    return how;
+  }).then(how => app.listen(PORT, HOST, () => console.log(`Wonderland Studio is online (site ${how}).`)))
     .catch(e => { console.error('Could not start: ' + e.message); process.exit(1); });
 } else if (require.main === module) {
   app.listen(PORT, HOST, () => {

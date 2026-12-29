@@ -76,6 +76,10 @@ const app = require('../server');
   // the same page changed in both places: nothing is overwritten either way
   put(other, R('two'), page('two', 'Theirs')); put(other, R('one'), page('one', 'More')); remote('clash');
   r = await ok('/api/publish/refresh', {}); assert.match(r.note, /two/); assert.match(disk('two'), /Half-written/); assert.match(disk('one'), /From elsewhere/);
+  // this copy could not catch up, but previews still use the live site's newer files, except the ones being edited
+  put(other, 'assets/js/recipe.js', '// new drawing'); put(other, 'assets/js/amounts.js', '// new amounts'); remote('recipes'); g(['fetch', '-q', 'origin'], site);
+  assert.ok(!fs.existsSync(path.join(site, 'assets/js/recipe.js'))); assert.match((await ok('/api/recipe-parts')).js, /new amounts[\s\S]*new drawing/);
+  put(site, 'assets/js/recipe.js', '// mine'); assert.match((await ok('/api/recipe-parts')).js, /mine/); fs.rmSync(path.join(site, 'assets/js/recipe.js'));
   await mark(true, 'two'); assert.match((await call('/api/publish', { paths: [R('two')], title: 'x' })).error, /also changed on GitHub|was also changed/); assert.match(live('two'), /Theirs/);
 
   // GitHub's API fails after the push: nothing is lost, and taking it back returns the page to ready

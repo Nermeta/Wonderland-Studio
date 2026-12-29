@@ -836,7 +836,7 @@
     document.querySelectorAll('.pane-tab').forEach(b => b.classList.toggle('on', b.dataset.pane === p));
     $('#pane-edit').hidden = p !== 'edit';
     $('#pane-preview').hidden = p !== 'preview';
-    if (p === 'preview') refreshPreview();
+    if (p === 'preview') { recipeParts = null; refreshPreview(); } // the website may have changed since
   }
 
   let pvTimer;
@@ -885,10 +885,14 @@
     let html = '';
     const frame = $('#preview-frame'), recipe = state.kind === 'recipe';
     frame.setAttribute('sandbox', recipe ? 'allow-scripts allow-modals' : ''); // a recipe draws itself; it still cannot reach the Studio
-    if (recipe) { const page = await recipePreview(state.values).catch(() => null); if (page) { frame.srcdoc = page; return; } }
+    let why = '';
+    if (recipe) {
+      const page = await recipePreview(state.values).catch(e => { why = e.message; return null; }); if (page) { frame.srcdoc = page; return; }
+      why = `The chart can’t be drawn right now, so these are the recipe’s notes. ${why || 'The website’s recipe files are missing here. Open Publish once, then try again.'}`;
+    }
     try { html = (await api('/api/render', json('POST', { markdown: state.body }))).html; }
     catch (e) { html = `<p>${/failed to fetch/i.test(e.message) ? 'The Studio has stopped, so the preview cannot be drawn. Start it again from your desktop icon.' : esc(e.message)}</p>`; }
-    frame.srcdoc = previewDoc(state.values, html);
+    frame.srcdoc = previewDoc(state.values, (why ? `<p><strong>${esc(why)}</strong></p>` : '') + html);
   }
 
   // ---------- save / revert / delete ----------

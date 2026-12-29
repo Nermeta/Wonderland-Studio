@@ -33,6 +33,7 @@ const jpg = n => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(3000, n)
   assert.ok(!P.has('/') && !P.has('/nope') && !P.has('/../env') && !P.has('/%2e%2e/env') && !P.has('/.git/secret'));
   assert.ok(!/123/.test(fs.readFileSync(path.join(tmp, 'p/env'), 'utf8').replace(/PATH=.*/g, '')), 'no keys reach the site build');
   assert.ok(!fs.existsSync(path.join(site, 'assets/images')), 'the site folder is untouched');
+  fs.rmSync(P.out, { recursive: true }); await P.build([], async dir => fs.writeFileSync(path.join(dir, 'assets/a.css'), 'newer')); assert.strictEqual(fs.readFileSync(path.join(P.out, 'assets/a.css'), 'utf8'), 'newer'); assert.strictEqual(fs.readFileSync(path.join(site, 'assets/a.css'), 'utf8'), 'css');
   put('fail', ''); await assert.rejects(P.build([]), /could not be built: Liquid Exception: Unknown tag in _tutorials\/x\.md/);
 
   fs.rmSync(tmp, { recursive: true, force: true });
