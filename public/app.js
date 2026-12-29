@@ -943,7 +943,7 @@
       await refreshGit();
     } catch (e) {
       if (e.status === 409 && e.data && e.data.conflict) {
-        if (confirm('This file changed on disk since you opened it (another editor or a git checkout?).\n\nOverwrite it with what you have here?')) { saving = false; return save(true, ready); }
+        if (confirm('A newer version of this page came in after you opened it, from your website or another window.\n\nOK replaces it with what you have here. Cancel keeps both for now: copy anything you need, then open the page again to see the newer one.')) { saving = false; return save(true, ready); }
       } else toast(e.message, true);
     } finally { btn.disabled = $('#btn-ready').disabled = false; saving = false; }
   }
@@ -962,6 +962,25 @@
     if ($('#pub-dialog').open) renderPublish();
   }
 
+  /** Bring in what changed on the website, then show it if the page you have open is one of them. Never while you have unsaved work. */
+  let lookedAt = 0, told = '', looking = false;
+  async function catchUp() {
+    if (!(state.settings && state.settings.info.hosted) || looking || isDirty() || Date.now() - lookedAt < 60e3) return;
+    looking = true; lookedAt = Date.now();
+    try {
+      if (!(await api('/api/newer')).behind || isDirty()) return;
+      const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); await loadList(); await reopen();
+      if (r.note && r.note !== told) toast('A page was changed both here and on your website. Open Publish to choose which to keep.', true); told = r.note || '';
+    } catch { /* offline: the next look will do */ } finally { looking = false; }
+  }
+  async function reopen() {
+    const slug = state.slug, coll = state.cur; if (!slug || isDirty()) return;
+    const d = await api(`/api/c/${coll}/${encodeURIComponent(slug)}`).catch(() => null);
+    if (!d || d.mtime === state.mtime || state.slug !== slug || state.cur !== coll || isDirty()) return;
+    setDoc({ slug, kind: d.kind, values: fromServer(d.kind, d.values), body: d.body, other: d.other, warnings: d.warnings, mtime: d.mtime, file: d.file });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
+
   const pubTitle = list => (list.length === 1 ? `${{ new: 'Add', updated: 'Update', removed: 'Remove' }[list[0].change]} ${list[0].title}`.slice(0, 100) : `Publish ${list.length} pages`);
   async function pubAction(btn, path, body, done) {
     const label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
@@ -979,7 +998,10 @@
     const button = (text, cls, fn) => { const b = el('button', cls, esc(text)); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
     const section = (title, note) => { const s = el('section', 'pub-sec'); s.appendChild(el('h4', null, esc(title))); if (note) s.appendChild(el('p', 'small muted', esc(note))); root.appendChild(s); return s; };
     const line = (i, ...controls) => {
-      const li = el('li'), t = el('div', 'grow', `<div class="t">${esc(i.title)}</div><div class="m">${esc(i.change)} · ${esc(i.where)}${i.stale ? ' · <b>also changed on GitHub</b>' : ''}</div>`);
+      const li = el('li'), t = el('div', 'grow', `<div class="t">${esc(i.title)}</div><div class="m">${esc(i.change)} · ${esc(i.where)}${i.stale ? ' · <b>also changed on your website</b>' : ''}</div>`);
+      if (i.stale && !i.waiting) controls = [ // two versions: one has to win before anything can move
+        button('Use the website’s', 'btn-mini', b => { if (state.slug && isDirty() && !confirm('You have unsaved changes in the editor. Go on?')) return; if (confirm(`Use the website’s version of “${i.title}”?\n\nYour unpublished changes to it here will be put in the Studio’s trash.`)) pubAction(b, '/choose', { path: i.path, keep: 'website' }, 'Now the same as your website.').then(reopen); }),
+        button('Keep mine', 'btn-mini', b => { if (confirm(`Keep your version of “${i.title}”?\n\nWhen you publish it, it replaces the one on your website, including changes made there.`)) pubAction(b, '/choose', { path: i.path, keep: 'mine' }, 'Kept yours. Publish it when you are ready.'); })];
       li.append(t, ...controls); return li;
     };
     const own = p.items.filter(i => !i.with);
@@ -1021,7 +1043,7 @@
   $('#pub-chip').addEventListener('click', async () => {
     showPubNote(''); $('#pub-dialog').showModal(); renderPublish();
     $('#pub-busy').hidden = false;
-    try { const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); showPubNote(r.note); await loadList(); }
+    try { const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); showPubNote(r.note); await loadList(); await reopen(); }
     catch (e) { showPubNote(e.message); } finally { $('#pub-busy').hidden = true; }
   });
   $('#pub-close').addEventListener('click', () => $('#pub-dialog').close());
@@ -1796,7 +1818,7 @@
       $('#btn-new').textContent = `+ New ${col().singular}`;
       await loadList();
       openNew();
-      refreshGit();
+      refreshGit(); catchUp();
       if (want === 'tags') await openTags();
       if (want === 'settings') await openSettings();
     } catch (e) { toast(e.message, true); }

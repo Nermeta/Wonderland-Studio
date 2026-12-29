@@ -458,13 +458,16 @@ app.put('/api/c/:coll/:slug', wrap(async (req, res) => {
 }));
 
 // "Delete" moves to .studio-trash so a misclick is recoverable.
+function toTrash(file, dir) {
+  fs.mkdirSync(TRASH_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  fs.renameSync(file, path.join(TRASH_DIR, `${stamp}__${dir.replace(/^_/, '').replace(/\//g, '-')}__${path.basename(file)}`));
+}
 app.delete('/api/c/:coll/:slug', wrap(async (req, res) => {
   const c = colOr404(req);
   const file = findFile(c, req.params.slug);
   if (!file) throw httpErr(404, 'Not found.');
-  fs.mkdirSync(TRASH_DIR, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  fs.renameSync(file, path.join(TRASH_DIR, `${stamp}__${c.dir.replace(/^_/, '')}__${path.basename(file)}`));
+  toTrash(file, c.dir);
   res.json({ ok: true });
 }));
 
@@ -800,6 +803,7 @@ const Amounts = require('./public/amounts');
 const Publish = require('./lib/publish').make({
   repo: REPO, git, github: GitHub, web: () => siteWeb(), prefix: branchPrefix,
   ignore: p => p.startsWith(TRASH + '/'),
+  stash: p => toTrash(path.join(REPO, p), path.dirname(p)),
   describe: p => {
     const e = entryAt(p);
     if (!e) return { title: p === '_config.yml' ? 'Website settings' : p === CONVERSIONS ? 'Kitchen conversions' : p === 'assets/js/chat.js' ? 'AI chat address' : p, where: 'Site files' };
@@ -821,6 +825,8 @@ app.post('/api/publish', publishing(b => {
   return (b.live ? Publish.publishLive : Publish.publish)(strings(b.paths), title);
 }));
 app.post('/api/publish/ready', publishing(b => Publish.mark(strings(b.paths), !!b.ready)));
+app.get('/api/newer', publishing(() => Publish.look()));
+app.post('/api/publish/choose', publishing(b => Publish.choose(String(b.path || ''), b.keep === 'mine')));
 app.post('/api/publish/refresh', publishing(() => Publish.refresh()));
 app.post('/api/publish/live', publishing(b => Publish.goLive(String(b.branch || ''))));
 app.post('/api/publish/take-back', publishing(b => Publish.takeBack(String(b.branch || ''))));

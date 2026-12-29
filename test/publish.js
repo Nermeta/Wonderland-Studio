@@ -82,6 +82,14 @@ const app = require('../server');
   put(site, 'assets/js/recipe.js', '// mine'); assert.match((await ok('/api/recipe-parts')).js, /mine/); fs.rmSync(path.join(site, 'assets/js/recipe.js'));
   await mark(true, 'two'); assert.match((await call('/api/publish', { paths: [R('two')], title: 'x' })).error, /also changed on GitHub|was also changed/); assert.match(live('two'), /Theirs/);
 
+  // two versions of a page: keep yours, or take the website's and keep yours in the trash
+  assert.strictEqual((await ok('/api/newer')).behind, true); assert.strictEqual((await call('/api/publish/choose', { path: R('one'), keep: 'website' })).status, 409);
+  r = await ok('/api/publish/choose', { path: R('two'), keep: 'mine' }); assert.strictEqual(r.note, null); assert.match(disk('two'), /Half-written/); assert.match(disk('one'), /More/);
+  assert.strictEqual((await ok('/api/newer')).behind, false); assert.ok(!r.items.find(i => i.path === R('two')).stale);
+  put(other, R('two'), page('two', 'Theirs again')); remote('clash 2'); r = await ok('/api/publish/refresh', {}); assert.match(r.note, /two/);
+  r = await ok('/api/publish/choose', { path: R('two'), keep: 'website' }); assert.strictEqual(r.note, null); assert.match(disk('two'), /Theirs again/); assert.ok(!('two' in states(r)));
+  const bin = path.join(site, '.studio-trash'), old = fs.readdirSync(bin).find(f => /two/.test(f)); assert.match(fs.readFileSync(path.join(bin, old), 'utf8'), /Half-written/);
+
   // GitHub's API fails after the push: nothing is lost, and taking it back returns the page to ready
   put(site, R('five'), page('five', 'Five')); await mark(true, 'five'); gh.down = true;
   r = await ok('/api/publish', { paths: [R('five')], title: 'Five' }); assert.match(r.warning, /not opened/); assert.strictEqual(r.pending[0].number, null); gh.down = false;
