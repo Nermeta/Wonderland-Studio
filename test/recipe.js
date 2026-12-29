@@ -134,4 +134,11 @@ assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1
   const text = '~~~ choices\nFlavors (pick any): ½ cup\n- Mint\n- Cocoa\nBase (pick one)\n- Milk\n~~~\n\n~~~ combinations\nMint chip: 2 tbsp Mint, Cocoa, 1 cup Milk\n~~~', n = R.parse(text), c = n.combos[0];
   assert.deepStrictEqual(c.picks.map(p => [p.opt.name, p.amt]), [['Mint', '2 tbsp'], ['Cocoa', undefined]]); assert.deepStrictEqual(c.extra, ['1 cup Milk']); assert.strictEqual(R.write(n), text);
 }
+{ // boxes you flagged for yourself
+  const text = '~~~ choices\nOats: 1 cup\nBody (pick one)\n- Cream cheese: 2 tbsp\n- Custard\n~~~\n\n~~~ steps\n- mix\n  - {Oats}\n  - {Body}\n~~~\n\n<!-- remember\nOats\nBody / Cream cheese: whip first\n-->\n\nA tip.', n = R.parse(text), [oats, cc] = R.flagged(n);
+  assert.deepStrictEqual([oats.x.flag, cc.x.flag, n.notes], ['', 'whip first', 'A tip.']); assert.strictEqual(R.write(n), text);
+  assert.strictEqual(R.ownStep(n, cc), null); const s = R.giveStep(n, cc); assert.strictEqual(R.ownStep(n, cc), s); assert.strictEqual(R.ownStep(n, oats), null); R.giveStep(n, oats).text = 'toast'; assert.ok(R.ownStep(n, oats));
+  assert.match(R.write(n), /- mix\n  - toast\n    - \{Oats\}\n  - whip\n    - \{Cream cheese\}\n  - \{Body\}\n/);
+  cc.x.name = 'Ricotta'; cc.x.flag = 'a --> b {{x}}'; assert.match(R.write(n), /Body \/ Ricotta: a - b x\n-->/); delete cc.x.flag; delete oats.x.flag; assert.ok(!/<!--/.test(R.write(n)));
+}
 console.log('recipe tests passed');
