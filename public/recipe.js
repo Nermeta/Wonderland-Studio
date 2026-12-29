@@ -70,6 +70,9 @@
     if (other && !reaches(from.t, s)) from.x.when = other; else from.t.in.splice(from.t.in.indexOf(from.x), 1); // a skipped step hands its rows to the next one by itself
     s.in.push({ text: `{${r.name}}`, when: [] });
   }
+  /** Boxes from A to Z, numbers by size; "None" and boxes without a name go last. */
+  const byName = (a, b) => { const late = o => (!o.name.trim() ? 2 : low(o.name) === 'none' ? 1 : 0); return late(a) - late(b) || a.name.trim().localeCompare(b.name.trim(), 'en', { numeric: true, sensitivity: 'base' }); };
+  const sorted = m => ({ ...m, rows: m.rows.map(r => (r.rule === 'always' ? r : { ...r, opts: r.opts.slice().sort(byName) })) });
   /** Puts the list in the order it is saved and drawn in: a step comes right after the ones that go into it. `key` places a step. */
   function tidy(m, key) {
     const at = new Map(m.steps.map((t, k) => [t, k])), where = key || (t => at.get(t)), sort = list => list.sort((a, b) => where(a) - where(b)), out = [];
@@ -335,7 +338,7 @@
     }
     return null;
   };
-  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, moveStep, tidy, search, RULES, ANY };
+  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, moveStep, tidy, sorted, search, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -355,7 +358,7 @@
 
   /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights. */
   api.form = function form(host, body, onChange, scale) {
-    let m = parse(body), combo = null, begun = !!String(body || '').trim();
+    let m = sorted(parse(body)), combo = null, begun = !!String(body || '').trim();
     const warn = el('ul', 'rf-warn'), tableAt = el('div', 'rf-table'), remindAt = el('div', 'rf-remind');
     const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); paintReminders(); clearTimeout(weighing); weighing = setTimeout(paintWeights, 700); };
     // ----- weights nobody has given yet: looked up by themselves, used only once you say so -----
@@ -404,7 +407,7 @@
         if (host.isConnected) after();
       }
     }); };
-    const changed = () => { onChange(write(m)); after(); };
+    const changed = () => { onChange(write(sorted(m))); after(); };
     const redraw = sel => { draw(); changed(); if (sel) { const t = host.querySelectorAll(sel); if (t.length) t[t.length - 1].focus(); } };
     const input = (value, label, set, strip, cls) => {
       const i = el('input', cls); i.type = 'text'; i.value = value; i.placeholder = label; i.setAttribute('aria-label', label);
@@ -541,6 +544,14 @@
     function rowOf(r, i) {
       const row = el('div', 'rf-row' + (r.optional && r.rule !== 'always' ? ' optional' : '')), lab = el('div', 'rf-label'), tiles = el('div', 'rf-tiles');
       row.dataset.row = i;
+      if (!combo && r.rule !== 'always') row.addEventListener('focusout', e => { // A to Z once you are done with this row, so nothing moves while you type
+        if (row.contains(e.relatedTarget)) return;
+        settle(() => setTimeout(() => {
+          const here = host.querySelector(`[data-row="${i}"]`); if (!host.isConnected || m.rows[i] !== r || (here && here.contains(document.activeElement))) return; const next = r.opts.slice().sort(byName); if (next.every((o, k) => o === r.opts[k])) return;
+          const all = () => [...host.querySelectorAll('input, select, textarea, button, summary')], a = document.activeElement, at = all().indexOf(a), sel = at >= 0 && a.type === 'text' ? [a.selectionStart, a.selectionEnd] : null;
+          r.opts = next; draw(); const f = all()[at]; if (f) { f.focus({ preventScroll: true }); if (sel && f.type === 'text') f.setSelectionRange(...sel); } // you stay where you went
+        }));
+      });
       if (combo) {
         lab.append(el('b', '', r.name), el('span', '', LABEL[r.rule] + (r.optional && r.rule !== 'always' ? ', optional' : '')));
         if (r.rule === 'always') { const t = el('div', 'rf-tile on'); const g = given(r, combo.picks); t.append(el('b', '', g.info || r.name), el('span', '', g.by ? `with ${low(g.by)}` : 'always in it')); tiles.append(t); }
@@ -578,7 +589,7 @@
     }
 
     function drawChart() {
-      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Something to melt, toast or soak first? Press its ⚑ and you’ll be reminded at the steps. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
+      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Boxes sort themselves from A to Z when you move on. Something to melt, toast or soak first? Press its ⚑ and you’ll be reminded at the steps. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
       if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
         const bar = el('div', 'rf-pills'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What you are editing');
         const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
@@ -736,7 +747,7 @@
       ta.placeholder = '½ cup oats\n\nSweeteners\n- Maple syrup\n- Sugar\n\nToppings\n- Nuts';
       ta.addEventListener('paste', e => { const t = pastedList(e.clipboardData); if (t) { e.preventDefault(); ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end'); } });
       const go = el('div', 'rf-foot');
-      go.append(btn('Make my chart', 'btn btn-primary', () => { if (!ta.value.trim()) return ta.focus(); m = fromNotes(ta.value); begun = true; redraw(); }),
+      go.append(btn('Make my chart', 'btn btn-primary', () => { if (!ta.value.trim()) return ta.focus(); m = sorted(fromNotes(ta.value)); begun = true; redraw(); }),
         btn('Start with an empty chart', 'btn', () => { begun = true; m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); draw(); after(); host.querySelector('.rf-name').focus(); }),
         btn('Just steps, nothing to choose', 'btn', () => { begun = true; m.steps.push({ text: '', in: [] }); draw(); after(); host.querySelector('.rf-do').focus(); }));
       s.append(el('h4', '', 'Already have it written down?'), el('p', 'hint', 'Paste it here, from Google Docs or anywhere. Each heading with a list under it becomes a row of boxes.'), ta, go);

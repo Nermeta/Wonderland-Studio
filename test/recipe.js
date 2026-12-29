@@ -178,4 +178,9 @@ assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup
   assert.deepStrictEqual([go(1, 1), go(1, 0), go(0, 1), go(0, 0)], ['3 mix(2 custard(1 melt(Red Hots, Milk), Egg), Sugar)', '2 mix(1 custard(Egg, Milk), Sugar)', '2 mix(1 melt(Red Hots, Milk), Sugar)', 'mix(Milk, Sugar)'].map(t => t));
   assert.strictEqual(go(1, 1, 1), '3 mix(2 custard(1 melt(Red Hots, Milk, save some), Egg), Sugar, the rest of the Milk)'); assert.strictEqual(go(0, 0, 1), 'mix(Sugar, Milk)'); assert.strictEqual(go(1, 0, 1), '2 mix(1 custard(Egg, Milk, save some), Sugar, the rest of the Milk)');
 }
+{ // boxes from A to Z; picks, conditions and reminders stay with their box
+  const n = R.sorted(R.parse('~~~ choices\nOats: 1 cup\nTop (pick any)\n- None\n- vanilla: 10 g\n- Éclair\n- 10 nuts\n- 2 nuts\n- Apple (vanilla: ½)\n- My own\n~~~\n\n~~~ combinations\nA: vanilla, Apple\n~~~\n\n~~~ steps\n- mix\n  - {Oats}\n  - {Top}\n  - {vanilla}\n~~~\n\n<!-- remember\nTop / vanilla: split\n-->'));
+  assert.deepStrictEqual(n.rows[1].opts.map(o => o.name.split(' (')[0]), ['2 nuts', '10 nuts', 'Apple', 'Éclair', 'vanilla', 'None']);
+  const w = R.write(n); assert.match(w, /- None\n- My own\n/); assert.match(w, /\nA: Apple.*vanilla\n/); assert.match(w, /Top \/ vanilla: split/); assert.strictEqual(R.write(R.sorted(R.parse(w))), w);
+}
 console.log('recipe tests passed');
