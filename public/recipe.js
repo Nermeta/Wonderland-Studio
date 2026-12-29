@@ -356,8 +356,8 @@
       .map(e => { const own = e.cloneNode(true); own.querySelectorAll('ul, ol').forEach(x => x.remove()); const t = own.textContent.replace(/\s+/g, ' ').trim(); return t && (e.tagName === 'LI' ? '- ' : '') + t; }).filter(Boolean).join('\n');
   }
 
-  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights. */
-  api.form = function form(host, body, onChange, scale) {
+  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights; `folds` is a Set of what is folded up. */
+  api.form = function form(host, body, onChange, scale, folds = new Set()) {
     let m = sorted(parse(body)), combo = null, begun = !!String(body || '').trim();
     const warn = el('ul', 'rf-warn'), tableAt = el('div', 'rf-table'), remindAt = el('div', 'rf-remind');
     const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); paintReminders(); clearTimeout(weighing); weighing = setTimeout(paintWeights, 700); };
@@ -419,7 +419,11 @@
     host.onpointerdown = () => { pressed = true; addEventListener('pointerup', () => setTimeout(() => { pressed = false; }), { once: true }); };
     const settle = fn => (pressed ? addEventListener('pointerup', () => setTimeout(fn), { once: true }) : fn());
     const enter = (i, fn) => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fn(); } });
-    const section = (n, title, help) => { const s = el('section', 'rf-sec'), h = el('h4'); h.append(el('span', 'rf-num', n), title); s.append(h, el('p', 'hint', help)); return s; };
+    // ----- folding: categories, and the numbered parts -----
+    const foldKey = r => 'row ' + low(r.name), folded = r => !!r.name.trim() && folds.has(foldKey(r));
+    const fold = (key, on, sel) => { if (on) folds.add(key); else folds.delete(key); draw(); const t = sel && host.querySelector(sel); if (t) t.focus({ preventScroll: true }); };
+    const folder = (key, name, sel, text) => { const shut = folds.has(key), b = btn(`${shut ? '▸' : '▾'}${text ? ' ' + text : ''}`, 'rf-x rf-fold', () => fold(key, !shut, sel), `${shut ? 'Open' : 'Fold up'} ${name}`); b.setAttribute('aria-expanded', !shut); return b; };
+    const section = (n, title, help) => { const s = el('section', 'rf-sec' + (folds.has('part ' + n) ? ' shut' : '')), h = el('h4'); s.dataset.part = n; h.append(el('span', 'rf-num', n), title, folder('part ' + n, title, `[data-part="${n}"] > h4 .rf-fold`)); s.append(h, el('p', 'hint', help)); return s; };
 
     /**
      * "With Custard, use ½ cup" or "for every 1 tbsp of Carrots, less 1 tsp": lines under an amount, and the button that adds one.
@@ -516,7 +520,7 @@
           if (!on) combo.picks.push({ row: r, opt: o });
           redraw(); const again = host.querySelectorAll('.rf-tile.pick')[at]; if (again) again.focus();
         });
-        const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
+        const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' || folded(x) ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
         b.setAttribute('aria-pressed', !!on); const g = given(o, combo.picks); b.append(el('b', '', o.name), el('span', '', g.by ? `${g.info}, with ${low(g.by)}` : o.info));
         if (!on || !ownAmount(r)) return b;
         const both = el('div', 'rf-both'), amt = input(on.amt || '', r.rule === 'share' ? 'an even share' : 'as written, or like 2 tbsp', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
@@ -544,6 +548,12 @@
     function rowOf(r, i) {
       const row = el('div', 'rf-row' + (r.optional && r.rule !== 'always' ? ' optional' : '')), lab = el('div', 'rf-label'), tiles = el('div', 'rf-tiles');
       row.dataset.row = i;
+      const shutter = r.name.trim() ? [folder(foldKey(r), r.name, `[data-row="${i}"] .rf-fold`)] : [];
+      if (folded(r)) {
+        const os = r.opts.filter(o => o.name.trim()), picks = combo ? combo.picks.filter(p => p.row === r).map(p => p.opt.name) : [], bar = btn('', 'rf-bar', () => fold(foldKey(r), false, `[data-row="${i}"] .rf-fold`), `Open ${r.name}`);
+        const says = r.rule === 'always' ? r.info || 'always in it' : combo ? picks.join(', ') || 'nothing picked' : `${os.length} box${os.length === 1 ? '' : 'es'}${os.length ? ': ' + os.map(o => o.name).join(', ') : ''}`;
+        bar.classList.add('rf-fold'); bar.setAttribute('aria-expanded', 'false'); bar.append(el('b', '', `▸ ${r.name}`), el('span', '', ([r, ...r.opts].some(x => x.flag != null) ? '⚑ ' : '') + says)); row.classList.add('folded'); row.append(bar); return row;
+      }
       if (!combo && r.rule !== 'always') row.addEventListener('focusout', e => { // A to Z once you are done with this row, so nothing moves while you type
         if (row.contains(e.relatedTarget)) return;
         settle(() => setTimeout(() => {
@@ -553,7 +563,7 @@
         }));
       });
       if (combo) {
-        lab.append(el('b', '', r.name), el('span', '', LABEL[r.rule] + (r.optional && r.rule !== 'always' ? ', optional' : '')));
+        lab.append(...shutter, el('b', '', r.name), el('span', '', LABEL[r.rule] + (r.optional && r.rule !== 'always' ? ', optional' : '')));
         if (r.rule === 'always') { const t = el('div', 'rf-tile on'); const g = given(r, combo.picks); t.append(el('b', '', g.info || r.name), el('span', '', g.by ? `with ${low(g.by)}` : 'always in it')); tiles.append(t); }
         else r.opts.filter(o => o.name.trim()).forEach(o => tiles.append(tile(r, i, o)));
         row.append(lab, tiles); return row;
@@ -568,7 +578,7 @@
       rule.value = r.rule; rule.addEventListener('change', () => { r.rule = rule.value; redraw(); });
       const swap = by => { const to = i + by; if (to < 0 || to >= m.rows.length) return; m.rows.splice(i, 1); m.rows.splice(to, 0, r); redraw(); };
       const tools = el('div', 'rf-tools');
-      tools.append(btn('↑', 'rf-x', () => swap(-1), 'Move this row up'), btn('↓', 'rf-x', () => swap(1), 'Move this row down'), btn('×', 'rf-x', () => {
+      tools.append(...shutter, btn('↑', 'rf-x', () => swap(-1), 'Move this row up'), btn('↓', 'rf-x', () => swap(1), 'Move this row down'), btn('×', 'rf-x', () => {
         if (r.opts.some(o => o.name) && !confirm(`Remove the row “${r.name}” and its boxes?`)) return;
         forget([r, ...r.opts]); m.rows.splice(i, 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.row !== r);
         for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, r.name) && !r.opts.some(o => isSlot(x, o.name) && !boxOf(m.rows, x.text))); redraw();
@@ -609,9 +619,11 @@
         card.append(name, other, done); s.append(card);
       }
       if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'Every amount stays in proportion by itself.')); s.append(l); }
+      const all = m.rows.filter(r => r.name.trim());
+      if (all.length > 1) { const shut = all.every(folded), b = el('div', 'rf-foldall'); b.append(btn(shut ? 'Open all' : 'Fold all', 'linkish', () => { for (const r of all) folds[shut ? 'delete' : 'add'](foldKey(r)); draw(); host.querySelector('.rf-foldall button').focus({ preventScroll: true }); })); s.append(b); }
       m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
       if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); redraw('.rf-label .rf-name'); }));
-      if (!combo) s.append(btn('+ Add a way to make it, like Swirl', 'btn-mini', () => { const r = wayRow(); r.opts.push({ name: '', info: '', prep: '' }); m.rows.push(r); redraw(`[data-row="${m.rows.length - 1}"] .rf-on`); }));
+      if (!combo) s.append(btn('+ Add a way to make it, like Swirl', 'btn-mini', () => { const r = wayRow(); folds.delete(foldKey(r)); r.opts.push({ name: '', info: '', prep: '' }); m.rows.push(r); redraw(`[data-row="${m.rows.length - 1}"] .rf-on`); }));
       if (!combo) s.append(weightsAt);
       return s;
     }

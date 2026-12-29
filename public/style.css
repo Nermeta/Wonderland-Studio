@@ -683,3 +683,8 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .rf-label .rf-flag[aria-pressed=true] { color: var(--brass-hi); border-color: currentColor; } .rf-label .rf-memo { font-weight: 400; font-style: italic; font-size: .85rem; } .rf-one { max-width: 14rem; }
 .rf-head { grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: .35rem; } .rf-place { width: auto; min-width: 3rem; padding: .3rem .35rem; color: var(--lit); font-weight: 700; } .rf-x:disabled { opacity: .3; cursor: default; }
 @media (max-width: 640px) { .rf-head { grid-template-columns: auto auto auto 1fr; } .rf-head .rf-do { grid-column: 1 / -1; grid-row: 2; } .rf-head > .rf-x:last-child { justify-self: end; } }
+
+/* folding up a category or a numbered part */
+.rf-sec > h4 .rf-fold { margin-left: auto; color: var(--lit); } .rf-sec.shut { margin-bottom: 1rem; } .rf-sec.shut > :not(h4) { display: none; }
+.rf-row.folded { grid-template-columns: minmax(0, 1fr); } .rf-bar { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 44px; padding: .5rem .8rem; border: 1px solid var(--deep); border-left-width: 6px; border-radius: 8px; background: var(--box); color: var(--text); font: 400 .9rem var(--body); text-align: left; cursor: pointer; } .rf-bar:hover, .rf-bar:focus-visible { border-color: var(--lit); }
+.rf-bar b { flex: none; max-width: 55%; overflow-wrap: anywhere; } .rf-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6de; } .rf-foldall { display: flex; justify-content: flex-end; margin: -.2rem 0 .5rem; } .rf-label > .rf-fold { align-self: flex-start; color: #fff; }

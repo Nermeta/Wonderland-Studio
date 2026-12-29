@@ -784,7 +784,13 @@
     $('#recipe-raw').textContent = asText ? 'Back to the form' : 'Edit as text';
     $('#recipe-raw').onclick = () => renderRecipe(!asText);
     $('#f-body').value = state.body;
-    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); }, weightHelp());
+    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); }, weightHelp(), foldsOf(state.slug));
+  }
+  /** What is folded up in a recipe, remembered on this device. */
+  function foldsOf(slug) {
+    const key = 'ws.folds.' + (slug || 'new'), set = new Set(); try { for (const k of JSON.parse(store.get(key) || '[]')) set.add(k); } catch { /* start with everything open */ }
+    const keep = () => store.set(key, JSON.stringify([...set])); if (!slug) set.clear();
+    return { has: k => set.has(k), add: k => { set.add(k); keep(); }, delete: k => { set.delete(k); keep(); } };
   }
   /** Lets the recipe form look up weights, and keep the ones you accept in Settings → Kitchen conversions. */
   const weightHelp = () => state.conversions && {
