@@ -155,8 +155,27 @@ assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup
 { // searching the recipe from a step
   const n = R.parse('~~~ choices\nOats: 1 cup\nSwirl (pick any, method)\n- Mint way\nFlavors (pick any)\n- Mint\n- Peppermint\n- Berry\nMint oil (pick one)\n- Drops\n~~~\n\n~~~ steps\n- bake\n  - mint sugar\n    - {Mint}\n    - {Oats}\n~~~'), [first, bake] = n.steps;
   const got = (s, t) => R.search(n, s, t).map(h => `${h.kind} ${h.name}${h.can ? '' : ' no'}`);
-  assert.deepStrictEqual(got(bake, 'mint'), ['row Mint oil', 'box Peppermint', 'box Drops', 'box Mint no']); assert.deepStrictEqual(got(bake, 'flav'), ['row Flavors', 'box Peppermint', 'box Berry', 'box Mint no']);
-  assert.deepStrictEqual(got(bake, 'oats'), ['row Oats']); assert.deepStrictEqual(got(first, 'oats'), ['row Oats no']); assert.deepStrictEqual([got(bake, ' '), got(bake, 'salt')], [[], []]);
+  assert.deepStrictEqual(got(bake, 'mint'), ['box Mint', 'row Mint oil', 'box Peppermint', 'box Drops']); assert.deepStrictEqual(got(bake, 'flav'), ['row Flavors', 'box Mint', 'box Peppermint', 'box Berry']);
+  assert.deepStrictEqual(got(bake, 'oats'), ['row Oats', 'row Oats']); assert.deepStrictEqual(got(first, 'oats'), ['row Oats no']); assert.deepStrictEqual([got(bake, ' '), got(bake, 'salt')], [[], []]);
   bake.in = []; assert.ok(got(bake, 'mint').includes('step mint sugar'));
+}
+{ // moving steps: contents stay with their step, the order survives saving
+  const order = n => n.steps.map(s => s.text).join(' '), A = '~~~ steps\n- mix\n  - custard\n    - egg\n  - melt\n    - candy\n  - oats\n~~~', n = R.parse(A);
+  R.moveStep(n, n.steps[1], 0); assert.strictEqual(order(n), 'melt custard mix'); assert.match(R.write(n), /- mix\n  - melt\n    - candy\n  - custard\n    - egg\n  - oats/);
+  R.moveStep(n, n.steps[2], 1); assert.match(R.write(n), /- custard\n  - mix\n    - melt\n      - candy\n    - oats\n  - egg/, 'past the step that uses it');
+  let seed = 7; const rnd = k => (seed = (seed * 1103515245 + 12345) % 2147483648) % k; let moved = 0, near = 0;
+  for (let t = 0; t < 400; t++) {
+    const m = R.parse(''); for (let i = 0; i < 2 + rnd(6); i++) { const s = { text: 's' + i, in: [{ text: 'x' + i, when: [] }], when: [] }; for (const l of R.loose(m.steps)) if (rnd(2)) s.in.splice(rnd(2), 0, { step: l }); m.steps.push(s); }
+    const s = m.steps[rnd(m.steps.length)], to = rnd(m.steps.length), names = order(m).split(' ').sort().join(); R.moveStep(m, s, to); moved++; near += m.steps.indexOf(s) === to;
+    assert.strictEqual(order(m).split(' ').sort().join(), names); for (const x of m.steps) { assert.ok(x.in.some(i => i.text === 'x' + x.text.slice(1))); for (const i of x.in) if (i.step) assert.ok(m.steps.indexOf(i.step) < m.steps.indexOf(x)); }
+    assert.strictEqual(order(R.parse(R.write(m))), order(m));
+  }
+  assert.ok(near / moved > 0.7, `reached ${near} of ${moved}`);
+}
+{ // one ingredient in several steps goes through them in order
+  const A = require('../public/amounts'), I = (t, tag) => ({ text: t, in: [], tag, name: t }), St = (no, text, holds, kids, x = {}) => ({ text, in: kids, src: { no, holds, many: true, cond: false, ...x } });
+  const L = () => I('Milk', '{l}'), say = n => (n.in.length ? `${n.num ? n.num + ' ' : ''}${n.text}(${n.in.map(say).join(', ')})` : n.text), go = (egg, candy, own) => A.flow([St(3, 'mix', own ? ['{l}'] : [], [St(1, 'melt', ['{l}'], [...(candy ? [I('Red Hots')] : []), L()]), St(2, 'custard', ['{l}'], [...(egg ? [I('Egg')] : []), L()]), I('Sugar'), ...(own ? [L()] : [])])], ['{l}']).map(say).join();
+  assert.deepStrictEqual([go(1, 1), go(1, 0), go(0, 1), go(0, 0)], ['3 mix(2 custard(1 melt(Red Hots, Milk), Egg), Sugar)', '2 mix(1 custard(Egg, Milk), Sugar)', '2 mix(1 melt(Red Hots, Milk), Sugar)', 'mix(Milk, Sugar)'].map(t => t));
+  assert.strictEqual(go(1, 1, 1), '3 mix(2 custard(1 melt(Red Hots, Milk, save some), Egg), Sugar, the rest of the Milk)'); assert.strictEqual(go(0, 0, 1), 'mix(Sugar, Milk)'); assert.strictEqual(go(1, 0, 1), '2 mix(1 custard(Egg, Milk, save some), Sugar, the rest of the Milk)');
 }
 console.log('recipe tests passed');

@@ -70,15 +70,36 @@
     if (other && !reaches(from.t, s)) from.x.when = other; else from.t.in.splice(from.t.in.indexOf(from.x), 1); // a skipped step hands its rows to the next one by itself
     s.in.push({ text: `{${r.name}}`, when: [] });
   }
+  /** Puts the list in the order it is saved and drawn in: a step comes right after the ones that go into it. `key` places a step. */
+  function tidy(m, key) {
+    const at = new Map(m.steps.map((t, k) => [t, k])), where = key || (t => at.get(t)), sort = list => list.sort((a, b) => where(a) - where(b)), out = [];
+    const walk = t => { const kids = sort(t.in.filter(x => x.step).map(x => x.step)); let k = 0; t.in = t.in.map(x => (x.step ? { ...x, step: kids[k++] } : x)); kids.forEach(walk); out.push(t); };
+    sort(loose(m.steps)).forEach(walk); m.steps.splice(0, m.steps.length, ...out); return m;
+  }
+  /** Moves a step one place earlier. Each step keeps what goes into it; if this one used the step before it, now that one uses this. */
+  function earlier(m, s) {
+    const i = m.steps.indexOf(s), p = m.steps[i - 1]; if (!p) return false; const link = s.in.findIndex(x => x.step === p), was = m.steps.slice();
+    if (link >= 0) {
+      for (const t of m.steps) if (t !== s) for (const x of t.in) if (x.step === s) x.step = p;
+      s.in.splice(link, 1); p.in.unshift({ step: s });
+    }
+    const at = new Map(m.steps.map((t, k) => [t, k])); at.set(s, i - 1); at.set(p, i);
+    tidy(m, t => (link < 0 && reaches(t, s) ? at.get(s) : at.get(t))); return m.steps.some((t, k) => t !== was[k]);
+  }
+  /** Moves a step to a place in the list, or as near as it can go. */
+  function moveStep(m, s, to) {
+    tidy(m);
+    for (let n = m.steps.length ** 2; n-- && m.steps.indexOf(s) !== to;) { const i = m.steps.indexOf(s); if (!earlier(m, i > to ? s : m.steps[i + 1]) || (i > to) !== (m.steps.indexOf(s) > to)) return; }
+  }
   /** Everything in the recipe that fits what was typed for step s, best first: { kind, name, note, row, opt, step, at }. `at` is the step that has it already, `can` whether it can go in. */
   function search(m, s, typed) {
     const words = low(typed).split(/\s+/).filter(Boolean), out = []; if (!words.length) return out;
     const rank = (name, also) => { const n = low(name); return n === low(typed) ? 0 : n.startsWith(low(typed)) ? 1 : words.every(w => n.includes(w)) ? 2 : words.every(w => `${n} ${low(also)}`.includes(w)) ? 3 : -1; };
-    const add = (name, also, x) => { const r = rank(name, also); if (r >= 0) out.push({ name, rank: r, ...x }); }, has = n => m.steps.find(t => t.in.some(x => x.text && low(x.text) === low(`{${n}}`)));
+    const add = (name, also, x) => { const r = rank(name, also); if (r >= 0) out.push({ name, rank: r, ...x }); }, isBox = (x, o) => x.text && low(x.text) === low(`{${o.name}}`), has = n => m.steps.find(t => t.in.some(x => x.text && low(x.text) === low(`{${n}}`)));
     for (const row of m.rows.filter(r => r.name.trim() && !r.method)) {
       const here = s.in.some(x => x.text && low(x.text) === low(`{${row.name}}`)), at = here ? s : has(row.name);
-      add(row.name, '', { kind: 'row', row, at, can: !at || (!here && !!rowFrom(m, s, row)) });
-      if (row.rule !== 'always') for (const opt of row.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`))) { const at = has(opt.name); add(opt.name, row.name, { kind: 'box', row, opt, at, can: !at }); }
+      add(row.name, '', { kind: 'row', row, at, can: !here }); if (rowFrom(m, s, row)) add(row.name, '', { kind: 'row', row, at, can: true, move: true });
+      if (row.rule !== 'always') for (const opt of row.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`))) { const at = has(opt.name); add(opt.name, row.name, { kind: 'box', row, opt, at: s.in.some(x => isBox(x, opt)) ? s : at, can: !s.in.some(x => isBox(x, opt)) }); }
     }
     const ends = loose(m.steps); m.steps.slice(0, m.steps.indexOf(s)).forEach((step, i) => { if (ends.includes(step) && step.text.trim()) add(step.text, `step ${i + 1}`, { kind: 'step', step, can: true }); });
     return out.sort((a, b) => b.can - a.can || a.rank - b.rank);
@@ -314,7 +335,7 @@
     }
     return null;
   };
-  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, search, RULES, ANY };
+  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, rowFrom, bringRow, moveStep, tidy, search, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -588,7 +609,11 @@
     function stepCard(s, i) {
       const card = el('div', 'rf-card'), head = el('div', 'rf-head'); card.dataset.step = i;
       const name = input(s.text, i ? 'Then what? Like bake 30 min' : 'What do you do first? Like mix', v => { s.text = v; }, null, 'rf-do');
-      head.append(el('b', 'rf-no', String(i + 1)), name, btn('×', 'rf-x', () => { // what went into it goes into the step that used it
+      const place = el('select', 'rf-place'); place.setAttribute('aria-label', `Step ${i + 1}: move it to`); place.title = 'Move this step'; m.steps.forEach((x, k) => { const o = el('option', '', String(k + 1)); o.value = k; place.append(o); }); place.value = i;
+      const shift = (to, sel) => { moveStep(m, s, to); redraw(); const card = host.querySelector(`[data-step="${m.steps.indexOf(s)}"]`), f = card && [...card.querySelectorAll(sel)].find(x => !x.disabled) || (card && card.querySelector('.rf-place')); if (f) { f.focus({ preventScroll: true }); card.scrollIntoView({ block: 'nearest' }); } };
+      place.addEventListener('change', () => shift(+place.value, '.rf-place'));
+      const up = btn('↑', 'rf-x rf-up', () => shift(i - 1, '.rf-up'), `Move step ${i + 1} earlier`), down = btn('↓', 'rf-x rf-down', () => shift(i + 1, '.rf-down'), `Move step ${i + 1} later`); up.disabled = !i; down.disabled = i === m.steps.length - 1;
+      head.append(place, name, up, down, btn('×', 'rf-x', () => { // what went into it goes into the step that used it
         m.steps.splice(i, 1); for (const t of m.steps) t.in = t.in.flatMap(x => (x.step === s ? s.in : [x])); redraw();
       }, `Remove step ${i + 1}`));
       const chips = el('div', 'rf-chips'), own = whenLines(s, `step ${i + 1}`, `[data-step="${i}"] > .rf-whens`), ifs = [];
@@ -607,12 +632,13 @@
           offer(`${r.name} otherwise`, { text: `{${r.name}}`, when: flip(at[0].when) || [] });
         }
       }
-      const some = m.rows.filter(r => r.name.trim() && r.rule !== 'always' && !r.method).map(r => [r, r.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`) && !used(o.name))]).filter(x => x[1].length);
-      const wholes = m.rows.filter(r => r.name.trim() && !r.method && rowFrom(m, s, r));
+      const some = m.rows.filter(r => r.name.trim() && r.rule !== 'always' && !r.method).map(r => [r, r.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`) && !s.in.some(x => isSlot(x, o.name)))]).filter(x => x[1].length);
+      const moved = r => { const n = m.steps.indexOf(rowFrom(m, s, r).t) + 1; return flip(s.when) && !reaches(rowFrom(m, s, r).t, s) ? `here if this step happens, otherwise step ${n}` : `move it here from step ${n}`; };
+      const inStep = n => m.steps.findIndex(t => t.in.some(x => isSlot(x, n))) + 1, wholes = m.rows.filter(r => r.name.trim() && !r.method && used(r.name) && !s.in.some(x => isSlot(x, r.name)));
       if (some.length || wholes.length) { // "toast" is for the nuts, not for every topping
         const one = el('select', 'rf-chip rf-one'); one.setAttribute('aria-label', `Put a category or one box in step ${i + 1}`); one.append(el('option', '', wholes.length ? '+ category or box…' : '+ just one box…'));
-        if (wholes.length) { const g = el('optgroup'); g.label = 'Whole categories'; for (const r of wholes) { const x = el('option', '', `${r.flag != null ? '⚑ ' : ''}${r.name}, now in step ${m.steps.indexOf(rowFrom(m, s, r).t) + 1}`); x.value = `row ${m.rows.indexOf(r)}`; g.append(x); } one.append(g); }
-        for (const [r, os] of some) { const g = el('optgroup'); g.label = r.name; for (const o of os) { const x = el('option', '', (o.flag != null ? '⚑ ' : '') + o.name); x.value = `box ${o.name}`; g.append(x); } one.append(g); }
+        if (wholes.length) { const g = el('optgroup'); g.label = 'Whole categories'; for (const r of wholes) { const x = el('option', '', `${r.flag != null ? '⚑ ' : ''}${r.name}, also in step ${inStep(r.name)}`); x.value = `box ${r.name}`; g.append(x); if (rowFrom(m, s, r)) { const y = el('option', '', `${r.name}, ${moved(r)}`); y.value = `row ${m.rows.indexOf(r)}`; g.append(y); } } one.append(g); }
+        for (const [r, os] of some) { const g = el('optgroup'); g.label = r.name; for (const o of os) { const x = el('option', '', (o.flag != null ? '⚑ ' : '') + o.name + (used(o.name) ? `, also in step ${inStep(o.name)}` : '')); x.value = `box ${o.name}`; g.append(x); } one.append(g); }
         one.addEventListener('change', () => { const v = one.value.slice(4); if (one.value.startsWith('row ')) bringRow(m, s, m.rows[v]); else s.in.push({ text: `{${v}}` }); redraw(); }); more.append(one);
       }
       if (m.combos.some(c => c.extra.length) && !used(ANY)) offer('Extras from combinations', { text: `{${ANY}}` });
@@ -624,7 +650,7 @@
       const shut = () => { found.hidden = true; typed.setAttribute('aria-expanded', 'false'); typed.removeAttribute('aria-activedescendant'); };
       const mark = n => { on = n; found.querySelectorAll('[role=option]').forEach((o, k) => { o.setAttribute('aria-selected', k === on); if (k === on) { typed.setAttribute('aria-activedescendant', o.id); o.scrollIntoView({ block: 'nearest' }); } }); };
       const take = h => {
-        if (h.kind === 'typed') { if (!put()) return; } else if (h.kind === 'step') s.in.push({ step: h.step }); else if (h.kind === 'row' && h.at) bringRow(m, s, h.row); else s.in.push({ text: `{${h.name}}` });
+        if (h.kind === 'typed') { if (!put()) return; } else if (h.kind === 'step') s.in.push({ step: h.step }); else if (h.move) bringRow(m, s, h.row); else s.in.push({ text: `{${h.name}}` });
         half.delete(s); redraw(`[data-step="${i}"] .rf-ing`);
       };
       const look = () => {
@@ -632,7 +658,7 @@
         hits = [...all.filter(h => h.can), { kind: 'typed', name: `Add “${v}” as typed` }];
         const show = (h, k) => {
           const o = el('div', 'rf-hit' + (h.kind === 'typed' ? ' typed' : '')), no = h.at && m.steps.indexOf(h.at) + 1;
-          o.append(el('b', '', h.name), el('span', '', [h.kind === 'row' ? (h.row.rule === 'always' ? 'always in it' : 'whole category') : h.kind === 'box' ? h.row.name : h.kind === 'step' ? `step ${m.steps.indexOf(h.step) + 1}` : '', h.at === s ? 'already here' : no ? `${h.can ? 'now' : 'already'} in step ${no}` : ''].filter(Boolean).join(', ')));
+          o.append(el('b', '', h.name), el('span', '', [h.kind === 'row' ? (h.row.rule === 'always' ? 'always in it' : 'whole category') : h.kind === 'box' ? h.row.name : h.kind === 'step' ? `step ${m.steps.indexOf(h.step) + 1}` : '', h.at === s ? 'already here' : h.move ? moved(h.row) : no ? `also in step ${no}` : ''].filter(Boolean).join(', ')));
           if (k == null) { o.classList.add('used'); return found.append(o); }
           o.id = `rf-hit-${i}-${k}`; o.setAttribute('role', 'option'); o.addEventListener('click', () => take(h)); found.append(o);
         };
@@ -656,25 +682,26 @@
       const told = x => (set(x.when).length ? Amounts.tell(set(x.when)) : ''), on = x => !combo || happens(x.when, combo), many = t => m.steps.flatMap(s => s.in).filter(x => isSlot(x, t)).length > 1;
       const alone = o => m.steps.some(s => s.in.some(x => isSlot(x, o.name) && boxOf(m.rows, x.text) && on(x)));
       const conv = s => {
-        const go = on(s), kids = s.in.flatMap(x => {
+        const go = on(s), pass = l => l.map(x => (x.tag ? { ...x, passed: true } : x)), kids = s.in.flatMap(x => { const got = put1(x), tag = x.text && /^\{.+\}$/.test(x.text) && many(x.text.slice(1, -1)) && low(x.text); if (!tag || !got.length) return got; shared.add(tag); return got.map(g => ({ ...g, tag, name: g.text })); });
+        function put1(x) {
           if (x.step) return conv(x.step);
-          const slot = (x.text.match(/^\{(.+)\}$/) || [])[1]; if (!on(x) || (!go && (!slot || set(x.when).length || many(slot)))) return [];
+          const slot = (x.text.match(/^\{(.+)\}$/) || [])[1]; if (!on(x) || (!go && (!slot || set(x.when).length || (many(slot) && m.steps.some(t => on(t) && t.in.some(y => isSlot(y, slot) && on(y))))))) return [];
           const box = combo && slot && boxOf(m.rows, x.text), row = combo && slot && m.rows.find(r => low(r.name) === low(slot)), picks = !combo || !slot ? [] : low(slot) === low(ANY) ? combo.extra : combo.picks.filter(p => (box ? p.opt === box.opt : p.row === row && low(p.opt.name) !== 'none' && !alone(p.opt))).map(p => p.opt.name);
           if (box && !picks.length) return [];
           if (combo && slot && !picks.length && (!row || row.rule !== 'always') && (!row || row.optional || row.rule !== 'pick one' || combo.picks.some(p => p.row === row))) return [];
           return picks.length ? picks.map(text => ({ text, in: [] })) : [{ text: slot || x.text, slot: !!slot, only: combo ? '' : told(x), in: [] }];
-        });
-        if (!go || (combo && s.in.length && !kids.length) || (combo && kids.length === 1 && s.in.length > 1 && !told(s) && Amounts.joins(s.text) && !s.in.every(x => boxOf(m.rows, x.text)))) return kids;
-        return [{ text: s.text || '…', only: combo ? '' : told(s), at: m.steps.indexOf(s), in: kids.length ? kids : [{ text: 'nothing yet', empty: true, in: [] }] }];
+        }
+        if (!go || (combo && s.in.length && !kids.length) || (combo && kids.length === 1 && s.in.length > 1 && !told(s) && Amounts.joins(s.text) && !s.in.every(x => boxOf(m.rows, x.text)))) return pass(kids);
+        return [{ text: s.text || '…', only: combo ? '' : told(s), at: m.steps.indexOf(s), src: { no: m.steps.indexOf(s) + 1, holds: s.in.map(x => low(x.text || '')), many: s.in.length > 1, cond: set(s.when).length > 0 }, in: kids.length ? kids : [{ text: 'nothing yet', empty: true, in: [] }] }];
       };
-      const tops = loose(m.steps).flatMap(conv); tableAt.hidden = !tops.length; if (!tops.length) return tableAt.replaceChildren();
+      const shared = new Set(), tops = Amounts.flow(loose(m.steps).flatMap(conv), shared); tableAt.hidden = !tops.length; if (!tops.length) return tableAt.replaceChildren();
       const deep = n => (n.d = n.in.length ? 1 + Math.max(...n.in.map(deep)) : 0), count = n => (n.n = n.in.length ? n.in.reduce((t, c) => t + count(c), 0) : 1);
       const cols = Math.max(...tops.map(deep)); tops.forEach(count);
       const trs = [], put = (r, td, rs, cs) => { td.rowSpan = rs; td.colSpan = cs; (trs[r] = trs[r] || []).push(td); };
       const walk = (n, r, until) => {
         let y = r; for (const c of n.in) { walk(c, y, n.d); y += c.n; }
         const td = el('td', n.in.length ? 'do' : n.slot ? 'slot' : n.empty ? 'none' : '');
-        if (n.in.length) td.append(btn(n.text, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
+        if (n.in.length) td.append(btn(`${n.at + 1}. ${n.text}`, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
         if (n.only) { td.classList.add('only'); td.append(el('small', '', `only ${n.only}`)); }
         put(r, td, n.n, 1); if (until - n.d > 1) put(r, el('td', 'gap'), n.n, until - n.d - 1);
       };
@@ -685,7 +712,7 @@
 
     let stepsAt; const half = new WeakMap(); // what is typed in a step's search box but not added yet
     function drawSteps() {
-      const s = section('2', 'Your steps', 'What you do, in order. Tap what goes in, and the merging table builds itself underneath. “Only if…” is for a step you sometimes skip: your boxes in it move on to the next step. What you typed into it, or gave its own “only if…”, is left out.');
+      const s = section('2', 'Your steps', 'What you do, in order: move a step with ↑ ↓ or its number. Tap what goes in, and the merging table builds itself underneath. Put something in more than one step, like the liquid, and it’s passed along in that order; a step is skipped when nothing else in it is picked. “Only if…” is for a step you sometimes skip: your boxes in it move on to the next step. What you typed into it, or gave its own “only if…”, is left out.');
       s.append(remindAt); m.steps.forEach((x, i) => s.append(stepCard(x, i)));
       const named = m.rows.filter(r => r.name.trim());
       const foot = el('div', 'rf-foot');
@@ -718,7 +745,7 @@
 
     function draw() {
       if (!begun) return host.replaceChildren(drawStart());
-      lift(m);
+      tidy(lift(m));
       const notes = section('3', 'Notes', 'Tips, storage, where the idea came from. Leave it empty if there is nothing to add.');
       const nt = el('textarea', 'rf-notes'); nt.rows = 4; nt.value = m.notes; nt.setAttribute('aria-label', 'Notes'); nt.addEventListener('input', () => { m.notes = nt.value; changed(); });
       notes.append(nt); host.replaceChildren(drawChart(), drawSteps(), notes); after();

@@ -306,6 +306,36 @@
   /** A step that only puts things together, like "stir in", has nothing to do when one thing is left. "Mix, then bake" does. */
   const joins = text => /^(?:mix|stir|fold|combine|add|toss|top|garnish|sprinkle|swirl|layer)\b|\btogether\b/i.test(text) && !/,|\bthen\b|\d/i.test(text);
 
-  const api = { joins, clauses, met, tell, custom, problems, weightOf, weights, measures, key, whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
+  /**
+   * An ingredient in more than one step goes through them in order: melted into the liquid first, then that liquid into the custard.
+   * roots: { text, in, tag, name, src }, with tag on what a shared slot gave, and src on a step: { no, holds: [tags written in it], many, cond }.
+   * A step where only the shared ingredient is left is skipped. A later step that already gets it and asks for it again gets the rest.
+   */
+  function flow(roots, tags) {
+    const top = { in: roots };
+    for (const T of new Set(tags)) {
+      const mine = n => n.tag === T, has = n => mine(n) || n.in.some(has), leaf = n => n.tag || !n.in.length;
+      const skip = n => { n.in = n.in.flatMap(c => {
+        if (leaf(c)) return [c]; skip(c); const s = c.src;
+        return s && s.holds.includes(T) && s.many && !s.cond && c.in.every(has) ? c.in.map(x => (mine(x) ? { ...x, passed: true } : x)) : [c];
+      }); };
+      skip(top);
+      const at = [], find = n => { for (const c of n.in) if (!leaf(c)) find(c); if (n.in.some(mine)) at.push(n); }; find(top);
+      const under = (n, x) => n === x || (!leaf(n) && n.in.some(c => under(c, x)));
+      let cur = null, first = [];
+      for (const h of at) {
+        const own = h.in.filter(mine), asked = own.filter(x => !x.passed), keep = (asked.length ? asked : own).filter((x, i, a) => a.findIndex(y => y.text === x.text) === i);
+        const swap = list => { const spot = h.in.find(x => mine(x) && !x.passed) || h.in.find(mine); h.in = h.in.flatMap(x => (x === spot ? list : mine(x) ? [] : [x])); };
+        if (!cur) { swap(keep); first = keep; }
+        else if (under(h, cur)) { swap(asked.length ? keep.map(x => ({ ...x, text: `the rest of the ${x.name}`, blank: undefined })) : []); if (asked.length) for (const x of first) if (!x.saved) { x.saved = true; x.text += ', save some'; } }
+        else { let up = top; for (let c; (c = up.in.find(c => !leaf(c) && under(c, cur) && under(c, h)));) up = c; const from = up.in.find(c => under(c, cur)); up.in = up.in.filter(c => c !== from); h.in = [from, ...h.in.filter(x => !mine(x) && x !== from)]; } // the earlier step goes on top, so it reads downwards
+        cur = h;
+      }
+    }
+    const steps = [], walk = n => { if (n.src) steps.push(n); n.in.forEach(walk); }; top.in.forEach(walk);
+    steps.sort((a, b) => a.src.no - b.src.no).forEach((n, i) => { n.num = steps.length > 1 ? i + 1 : 0; });
+    return top.in;
+  }
+  const api = { flow, joins, clauses, met, tell, custom, problems, weightOf, weights, measures, key, whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
   if (typeof module !== 'undefined') module.exports = api; else root.Amounts = api;
 })(this);
