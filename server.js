@@ -311,7 +311,7 @@ app.get('/api/schema', (req, res) => {
       id: c.id, label: c.label, singular: c.singular, glyph: c.glyph, about: c.about, dir: c.dir, datePrefix: !!c.datePrefix,
       dirExists: fs.existsSync(colDir(c)),
       defaults: configDefaults(c),
-      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, about: v.about, fields: v.fields }]))
+      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, about: v.about, fields: v.fields, datePrefix: v.datePrefix !== false && !!c.datePrefix }]))
     }))
   });
 });
@@ -334,21 +334,22 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
       suggestions[fd.key] = [...set].sort((a, b) => a.localeCompare(b));
     }
   }
-  const skills = c.id === 'chronicles' ? items.filter(i => i.kind === 'skill').map(i => i.slug).sort() : [];
-  const skillInfo = {}; // what a study session takes from its skill
-  if (c.id === 'chronicles') {
-    suggestions.requires = skills;
-    const titleOf = Object.fromEntries(items.map(i => [i.slug, i.title]));
-    for (const i of items) {
-      if (i.error) continue;
-      const d = readDoc(c, i.slug).data;
-      if (i.kind === 'skill') skillInfo[i.slug] = { title: i.title, domain: String(d.domain || ''), audience: Tags.asList(d.audience), tags: Tags.asList(d.tags) };
-      else if (titleOf[d.parent]) Object.assign(i, { sub: titleOf[d.parent], status: '' });
+  const skillInfo = {}; // skills in the Garden, and what a study session or recipe takes from its skill
+  const parentKey = { chronicles: 'parent', explorations: 'skill' }[c.id];
+  if (parentKey) {
+    const garden = byId('chronicles'), logs = c === garden ? items : listDocs(garden);
+    for (const i of logs) {
+      if (i.error || i.kind !== 'skill') continue;
+      const d = readDoc(garden, i.slug).data;
+      skillInfo[i.slug] = { title: i.title, domain: String(d.domain || ''), audience: Tags.asList(d.audience), tags: Tags.asList(d.tags) };
     }
-    const latest = items.filter(i => i.kind === 'session' && !i.error).sort((x, y) => y.date.localeCompare(x.date))[0];
-    const last = latest && readDoc(c, latest.slug).data.parent;
-    if (skillInfo[last]) suggestions.parent = [last]; // a new session starts on the skill you logged last
+    const mine = items.filter(i => !i.error && (i.kind === 'session' || i.kind === 'recipe')).sort((x, y) => y.date.localeCompare(x.date));
+    const from = mine.map(i => readDoc(c, i.slug).data[parentKey]);
+    mine.forEach((i, n) => { if (skillInfo[from[n]]) Object.assign(i, { sub: skillInfo[from[n]].title, status: '' }); });
+    if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
   }
+  const skills = Object.keys(skillInfo).sort();
+  if (c.id === 'chronicles') suggestions.requires = skills;
   res.json({
     items,
     suggestions,
@@ -602,6 +603,12 @@ app.get('/api/linkables', wrap(async (req, res) => {
 app.post('/api/render', (req, res) => {
   const md = String(req.body.markdown || '').slice(0, 500000);
   res.json({ html: marked.parse(md, { gfm: true, breaks: false }) });
+});
+
+// The website's own recipe drawing, so the quick preview matches the page
+app.get('/api/recipe-parts', (req, res) => {
+  const read = f => { try { return fs.readFileSync(path.join(REPO, 'assets', f), 'utf8'); } catch { return ''; } };
+  res.json({ js: read('js/recipe.js'), css: read('css/wonderland.css') + read('css/recipe.css') });
 });
 
 // ---------- badge upload ----------

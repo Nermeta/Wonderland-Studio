@@ -80,6 +80,10 @@
             <div id="af-out" class="af-out"></div>
           </div>
           <div id="layout" class="layout"></div>
+          <div id="recipe-wrap" hidden>
+            <div class="rf-mode"><span class="small muted" id="recipe-note"></span><button type="button" id="recipe-raw" class="linkish"></button></div>
+            <div id="recipe-form" class="rf"></div>
+          </div>
           <div id="body-wrap" class="field body-field">
             <span id="body-label">Body <em>(Markdown)</em></span>
             <div id="md-bar" class="md-bar" role="toolbar" aria-label="Markdown formatting"></div>
@@ -223,6 +227,7 @@
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
+  <script src="recipe.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -45,7 +45,7 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Emblems | `_certifications/` | **Certification** (badge art, shape picker with live display-case preview) and **Education** kinds |
 | Discoveries | `_deep-dives/` | |
 | Garden | `_learning-logs/` | **Skill** and **Session log** kinds (a session picks its parent from existing skills) |
-| Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use |
+| Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
 | Field Notes | `_writeups/` | |
 
 **Tags** and **Settings** are separate tabs.

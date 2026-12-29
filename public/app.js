@@ -252,7 +252,7 @@
     if (state.slug || state.slugTouched) return;
     const c = col();
     const t = slugify(state.values.title || '');
-    state.newSlug = t ? (c.datePrefix ? `${state.values.date || today()}-${t}` : t) : '';
+    state.newSlug = t ? (c.kinds[state.kind].datePrefix ? `${state.values.date || today()}-${t}` : t) : '';
     const inp = $('#f-slug');
     if (inp) inp.value = state.newSlug;
   }
@@ -742,6 +742,7 @@
     $('#body-wrap').hidden = !hasBody;
     $('#body-label').innerHTML = isEmblemBadge() ? 'Notes <em>(optional — certifications have no page of their own)</em>' : 'Body <em>(Markdown)</em>';
     $('#f-body').value = state.body;
+    renderRecipe(false);
 
     // front matter this editor doesn't manage
     const keys = Object.keys(state.other);
@@ -758,16 +759,40 @@
     const d = c.defaults || {};
     $('#layout-note').textContent = state.cur === 'emblems'
       ? 'no page · shown on the Emblems display case'
-      : [d.layout ? `layout: ${d.layout}` : '', `public by default: ${d.public != null ? d.public : true}`].filter(Boolean).join(' · ');
+      : [d.layout ? `layout: ${state.kind === 'recipe' ? 'recipe' : d.layout}` : '', `public by default: ${d.public != null ? d.public : true}`].filter(Boolean).join(' · ');
     setPane('edit');
     refreshChrome();
+  }
+
+  // ---------- recipes ----------
+  /** A recipe is edited in a form; its text is still there for anyone who wants it. */
+  function renderRecipe(asText) {
+    const on = state.kind === 'recipe', form = $('#recipe-form');
+    $('#recipe-wrap').hidden = !on;
+    form.replaceChildren();
+    if (!on) return;
+    form.hidden = asText; $('#body-wrap').hidden = !asText;
+    $('#recipe-note').textContent = asText ? 'This is what the form writes.' : '';
+    $('#recipe-raw').textContent = asText ? 'Back to the form' : 'Edit as text';
+    $('#recipe-raw').onclick = () => renderRecipe(!asText);
+    $('#f-body').value = state.body;
+    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); });
+  }
+  let recipeParts;
+  async function recipePreview(v) {
+    if (!recipeParts || !recipeParts.js) recipeParts = await api('/api/recipe-parts');
+    if (!recipeParts.js) return null; // a website without recipe pages
+    const { html } = await api('/api/render', json('POST', { markdown: state.body })), skill = state.meta.skillInfo[v.skill];
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Raleway:wght@300;400;600&display=swap" rel="stylesheet"><style>${recipeParts.css}:root{--nav-height:0px}</style></head><body><main class="rc">
+      <header class="rc-head"><h1>${esc(v.title || 'Untitled')}</h1>${v.summary ? `<p class="rc-sum">${esc(v.summary)}</p>` : ''}${skill ? `<p class="rc-skill">Part of ${esc(skill.title)} in the Garden</p>` : ''}</header>
+      <article class="rc-body" id="rcBody" data-title="${esc(v.title || 'Untitled')}">${html}</article><div class="rc-print" id="rcPrint"></div></main><script>${recipeParts.js.replace(/<\/script/gi, '<\\/script')}<\/script></body></html>`;
   }
 
   function switchKind(name) {
     const old = state.values;
     state.kind = name;
     state.values = blankValues(name);
-    for (const key of Object.keys(state.values)) if (key in old && typeof old[key] === typeof state.values[key]) state.values[key] = old[key];
+    for (const key of Object.keys(state.values)) if (key in old && old[key] !== '' && typeof old[key] === typeof state.values[key]) state.values[key] = old[key]; // an empty field keeps the new kind's default
     renderEditor();
   }
 
@@ -839,9 +864,12 @@
 
   async function refreshPreview() {
     let html = '';
+    const frame = $('#preview-frame'), recipe = state.kind === 'recipe';
+    frame.setAttribute('sandbox', recipe ? 'allow-scripts allow-modals' : ''); // a recipe draws itself; it still cannot reach the Studio
+    if (recipe) { const page = await recipePreview(state.values).catch(() => null); if (page) { frame.srcdoc = page; return; } }
     try { html = (await api('/api/render', json('POST', { markdown: state.body }))).html; }
     catch (e) { html = `<p>${/failed to fetch/i.test(e.message) ? 'The Studio has stopped, so the preview cannot be drawn. Start it again from your desktop icon.' : esc(e.message)}</p>`; }
-    $('#preview-frame').srcdoc = previewDoc(state.values, html);
+    frame.srcdoc = previewDoc(state.values, html);
   }
 
   // ---------- save / revert / delete ----------

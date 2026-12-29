@@ -594,3 +594,39 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
   .start-wrap span { flex: none; }
   .start-wrap select { flex: 1; min-width: 0; max-width: none; }
 }
+
+/* ---------- recipe form ---------- */
+.rf-mode { display: flex; justify-content: flex-end; gap: 1rem; margin-bottom: .3rem; }
+.rf-sec { margin: 0 0 1.8rem; }
+.rf-sec h4 { margin: 0; font: 600 1.05rem var(--body); color: var(--brass-hi); }
+.rf .hint { display: block; font-size: .8rem; color: #a9afc2; margin: .15rem 0 .6rem; }
+.rf-card { border: 1px solid var(--line); border-radius: 5px; background: rgba(10, 16, 32, .55); padding: .7rem; margin-bottom: .7rem; }
+.rf-card summary { cursor: pointer; font-weight: 600; } .rf-card[open] summary { margin-bottom: .6rem; }
+.rf-head { display: grid; grid-template-columns: minmax(0, 1.2fr) 8.5rem minmax(0, 1fr) auto auto auto; gap: .4rem; align-items: center; }
+.rf-head.step { grid-template-columns: auto minmax(0, 1fr) auto; } details .rf-head.step { grid-template-columns: minmax(0, 1fr) auto; }
+.rf-name { font-weight: 600; }
+.rf-no { color: var(--teal); min-width: 1.2rem; text-align: center; }
+.rf-opts { margin: .6rem 0 0 1rem; }
+.rf-opt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto auto; gap: .4rem; align-items: center; margin-bottom: .35rem; }
+.rf-foot { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .5rem; }
+.rf-opts + .rf-foot { margin-left: 1rem; }
+.rf-foot select { width: auto; max-width: 100%; } .rf-foot .rf-ing { flex: 1 1 14rem; width: auto; }
+.rf-tick { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }
+.rf-tick input { width: 1rem; height: 1rem; accent-color: var(--teal); margin: 0; }
+.rf-x { width: 2rem; height: 2rem; background: none; border: 1px solid transparent; border-radius: 3px; color: var(--muted); font-size: 1rem; cursor: pointer; }
+.rf-x:hover, .rf-x:focus-visible { color: var(--text); border-color: var(--line); }
+.rf-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; } .rf-chips .hint { margin: 0; }
+.rf-chips .tag { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .25rem .15rem .6rem; border: 1px solid rgba(0, 229, 204, .4); border-radius: 3px; background: rgba(0, 229, 204, .07); font-size: .9rem; }
+.rf-chips .tag button { width: 1.5rem; height: 1.5rem; background: none; border: 0; color: inherit; font-size: 1rem; cursor: pointer; }
+.rf-chips .tag.slot { border-color: rgba(224, 64, 251, .5); color: #f0a6fd; background: rgba(224, 64, 251, .08); }
+.rf-chips .tag.from { border-color: var(--brass); color: var(--brass-hi); background: rgba(184, 145, 74, .1); }
+.rf-pick { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .6rem; padding: .5rem 0; border-top: 1px solid var(--line); margin-top: .5rem; align-items: center; font-size: .9rem; }
+.rf-ticks { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+.rf-first { display: block; margin-bottom: .7rem; }
+.rf-warn { margin: 0 0 1.8rem; padding: .7rem 1rem .7rem 2rem; border: 1px solid rgba(255, 200, 87, .4); border-radius: 4px; color: var(--warn); font-size: .85rem; }
+@media (max-width: 700px) {
+  .rf-head:not(.step) { grid-template-columns: repeat(3, auto) minmax(0, 1fr); } .rf-head:not(.step) > :is(input, select) { grid-column: 1 / -1; }
+  .rf-opts, .rf-opts + .rf-foot { margin-left: 0; } .rf-opt { grid-template-columns: minmax(0, 1fr) auto auto; } .rf-opt input:nth-child(2) { grid-column: 1; }
+  .rf-pick { grid-template-columns: minmax(0, 1fr); }
+}
+#pane-edit.focus .rf-sec { max-width: none; }
