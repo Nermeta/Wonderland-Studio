@@ -277,7 +277,15 @@
     }
     return [...out.values()];
   };
-  const api = { parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, RULES, ANY };
+  /** "1 cup = 92 g" in a box, as grams in a cup; null when it doesn't say. */
+  const typedWeight = info => {
+    for (const p of String(info || '').split(/[,;()]/)) {
+      const s = p.split('=').map(x => Amounts.read(x)); if (s.length !== 2 || !s[0] || !s[1]) continue;
+      const v = s.find(x => x.kind === 'volume'), w = s.find(x => x.kind === 'weight'); if (v && w && v.value > 0 && w.value > 0) return +(w.value * 48 / v.value).toFixed(1);
+    }
+    return null;
+  };
+  const api = { typedWeight, parse, write, check, loose, fromNotes, unweighed, lift, flagged, ownStep, giveStep, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -336,6 +344,16 @@
       line.append(btn('Skip', 'linkish', () => { skipped.add(low(name)); paintWeights(); }, `Skip ${name}`), note); show(); return line;
     }
     weightsAt.append(el('summary'), el('p', 'hint', 'With a weight, cups and grams can convert. Pick the closest match, and it’s kept in Settings for every recipe.'), el('div', 'rf-weigh-list'));
+    // A weight typed into a box is kept for every recipe, unless that ingredient already has one: then it is only this box's.
+    const kept = new WeakMap(); let keeping = Promise.resolve();
+    const keepTyped = () => { if (scale) keeping = keeping.then(async () => {
+      for (const o of m.rows.filter(r => !r.method).flatMap(r => (r.rule === 'always' ? [r] : r.opts))) {
+        const name = o.name.trim(), g = typedWeight(o.info), had = name && Amounts.weightOf(name), last = kept.get(o);
+        if (!name || low(name) === 'none' || !g || had === g || (had && !(last && last.name === low(name) && Math.abs(last.g - had) < 0.1))) continue; // one you just typed here can still be corrected
+        try { await scale.keep(name, g); kept.set(o, { name: low(name), g }); } catch (e) { scale.fail(e); return; }
+        if (host.isConnected) after();
+      }
+    }); };
     const changed = () => { onChange(write(m)); after(); };
     const redraw = sel => { draw(); changed(); if (sel) { const t = host.querySelectorAll(sel); if (t.length) t[t.length - 1].focus(); } };
     const input = (value, label, set, strip, cls) => {
@@ -451,6 +469,7 @@
       const name = input(o.name, 'Ingredient', v => {
         if (boxOf(m.rows, `{${o.name}}`)) for (const s of m.steps) for (const x of s.in) if (isSlot(x, o.name)) x.text = `{${v}}`; // the steps keep pointing at this box
         o.name = v; if (/ g\b/.test(info.placeholder)) info.placeholder = weighs(v); }, /[:,]/g, 'rf-on'), info = input(o.info, r.rule !== 'share' ? 'amount' : (Amounts.limit(r.info) || {}).kind === 'count' ? 'one serving, like ¼ cup' : weighs(o.name), v => { o.info = v; }, null, 'rf-oi');
+      name.addEventListener('change', keepTyped); info.addEventListener('change', keepTyped);
       const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', prep: '' }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
       enter(name, () => info.focus()); enter(info, next);
       const prep = el('span', 'first', o.prep ? `${o.prep} first: a step, once ${r.name || 'this row'} is in one` : '');
@@ -494,6 +513,7 @@
       if (r.method) lab.append(el('em', '', 'A way to make it, not an ingredient'));
       lab.append(name, rule, ...(r.rule === 'always' ? [] : [skip]), tools);
       const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : r.rule === 'share' ? 'the most this row can hold, like ⅓ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount' + (r.rule === 'share' ? ' total' : ''));
+      if (r.rule === 'always') { name.addEventListener('change', keepTyped); amount.addEventListener('change', keepTyped); }
       const more = changes(r, r, i, '.rf-whole'), whole = el('div', 'rf-whole'), top = el('div', 'rf-wline'); top.append(amount, more.add); whole.append(top, more.lines);
       if (r.rule === 'always') { const t = el('div', 'rf-tile always' + (r.flag != null ? ' flagged' : '')), flag = flagOf(r, `[data-row="${i}"]`); top.append(flag.b); whole.append(...flag.line); t.append(whole); tiles.append(t); row.append(lab, tiles); return row; }
       r.opts.forEach(o => tiles.append(tile(r, i, o)));

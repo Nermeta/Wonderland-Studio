@@ -71,6 +71,11 @@ const app = require('../server');
   assert.strictEqual((await call('/api/git')).body.changes.length, 3);
   assert.strictEqual((await call('/api/c/library/two', { method: 'PUT', body: { values: opened.values, body: 'Edited', mtime: opened.mtime } })).status, 200, 'a tab left open across a restart can still save');
 
+  // so do the weights you keep, even when nothing else is saved after them
+  assert.strictEqual((await call('/api/conversions', { method: 'PUT', body: { weights: { 'Oat flour': '1 cup = 92 g' }, units: {} } })).status, 200);
+  assert.strictEqual(await store.restore(), 'restored'); assert.strictEqual((await call('/api/conversions')).body.weights['Oat flour'], '1 cup = 92 g');
+  assert.strictEqual((await call('/api/conversions', { method: 'PUT', body: { weights: {}, units: {} } })).status, 200); fs.rmSync(path.join(env.JEKYLL_REPO, '_data/conversions.json'), { force: true });
+
   // a failed store is reported, and a damaged archive never falls back to a fresh clone
   const archive = path.join(state, 'site.tar.gz');
   fs.renameSync(archive, archive + '.ok'); fs.mkdirSync(archive);

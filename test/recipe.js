@@ -141,4 +141,5 @@ assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1
   assert.match(R.write(n), /- mix\n  - toast\n    - \{Oats\}\n  - whip\n    - \{Cream cheese\}\n  - \{Body\}\n/);
   cc.x.name = 'Ricotta'; cc.x.flag = 'a --> b {{x}}'; assert.match(R.write(n), /Body \/ Ricotta: a - b x\n-->/); delete cc.x.flag; delete oats.x.flag; assert.ok(!/<!--/.test(R.write(n)));
 }
+assert.deepStrictEqual(['1 cup = 92 g', '2 tbsp (½ cup = 46 g)', '30 g = ¼ cup', '1 cup', '1 serving = 30 g', '1 cup = ', ''].map(R.typedWeight), [92, 92, 120, null, null, null, null]);
 console.log('recipe tests passed');
