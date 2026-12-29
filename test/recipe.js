@@ -53,4 +53,33 @@ n.steps.push({ text: 'mix', in: [{ text: 'salt' }] }, { text: 'rest', in: [] });
 const notes = R.check(n).join(' ');
 assert.ok(/not in the table: Liquid/.test(notes) && /never join up: mix, rest/.test(notes) && /Nothing to pick from yet in: Liquid/.test(notes));
 assert.strictEqual(R.parse('Just notes, no charts').notes, 'Just notes, no charts');
+
+// ordinary notes become a chart, and nothing in them is lost
+const f = R.fromNotes(`Overnight ideas
+
+½ cup oats
+½ cup Liquid
+¼ - ⅓ cup Volume
+1 serving of Add In
+
+Sweeteners
+- Maple syrup
+- 2 tbsp honey
+
+Volume Adders
+  - Shredded carrots: grated fine
+Add-ins
+* Berries, any kind
+Toppings
+• Nuts
+Steps
+1. mix
+2. chill overnight`);
+assert.deepStrictEqual(f.rows.map(r => [r.name, r.rule, r.info, r.opts.map(o => [o.name, o.info].join('|')).join('/')]), [
+  ['Oats', 'always', '½ cup', ''], ['Liquid', 'always', '½ cup', ''], ['Sweeteners', 'pick one', '', 'Maple syrup|/Honey|2 tbsp'],
+  ['Volume Adders', 'pick one', '¼ - ⅓ cup', 'Shredded carrots|grated fine'], ['Add-ins', 'pick one', '1 serving', 'Berries any kind|'], ['Toppings', 'optional', '', 'Nuts|']]);
+assert.deepStrictEqual(f.steps.map(s => s.text), ['mix', 'chill overnight']);
+assert.strictEqual(f.steps[1].in[0].step, f.steps[0]);
+assert.strictEqual(f.notes, 'Overnight ideas');
+assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
 console.log('recipe tests passed');

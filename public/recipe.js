@@ -109,149 +109,243 @@
     return notes;
   }
 
-  const api = { parse, write, check, loose, RULES, ANY };
+  /**
+   * Rows, amounts and steps out of ordinary notes: a heading with a list under it is a row, "½ cup oats" is always in,
+   * a list under "Steps" is the steps. Anything it can't place goes to the notes, so nothing is lost.
+   */
+  function fromNotes(text) {
+    const m = { rows: [], combos: [], before: [], steps: [], notes: '' }, rest = [], amounts = [];
+    const LIST = /^\s*(?:[-*•●○▪]|\d+[.)])\s+/, AMOUNT = /^((?:\d|[¼½¾⅓⅔⅛⅜⅝⅞])[\d\s¼½¾⅓⅔⅛⅜⅝⅞/.–-]*\s*(?:(?:cups?|tbsps?|tablespoons?|tsps?|teaspoons?|oz|ounces?|lbs?|g|kg|ml|l|servings?|cloves?|cans?|pinch(?:es)?)\b\.?)?)\s*(?:of\s+)?(\S.*)$/i;
+    const clean = t => t.replace(/[:,(){}]+/g, ' ').replace(/\s+/g, ' ').trim(), cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+    const lines = String(text || '').split('\n').map(l => l.replace(/\u00a0/g, ' ').trimEnd()).filter(l => l.trim());
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].trim();
+      if (!LIST.test(l) && i + 1 < lines.length && LIST.test(lines[i + 1])) {
+        const items = []; while (i + 1 < lines.length && LIST.test(lines[i + 1])) items.push(lines[++i].replace(LIST, '').trim());
+        if (/^(steps?|method|directions?|instructions?)\b/i.test(l)) {
+          for (const t of items) { const last = m.steps[m.steps.length - 1]; m.steps.push({ text: t, in: last ? [{ step: last }] : [] }); }
+          continue;
+        }
+        const said = (l.match(/\((pick one|pick any|optional)\)/i) || [])[1];
+        const row = { name: clean(l.replace(/\(.*?\)/g, '')), rule: said ? low(said) : /topping|extra|garnish|optional/i.test(l) ? 'optional' : 'pick one', info: '', opts: [], own: false };
+        for (const t of items) {
+          const cook = COOK.test(t), x = t.replace(COOK, ''), a = x.match(AMOUNT), at = x.indexOf(':');
+          row.opts.push(at > 0 ? { name: clean(x.slice(0, at)), info: x.slice(at + 1).trim(), cook } : a ? { name: cap(clean(a[2])), info: a[1].trim(), cook } : { name: clean(x), info: '', cook });
+        }
+        m.rows.push(row); continue;
+      }
+      const a = l.replace(LIST, '').match(AMOUNT);
+      if (a && l.length < 60) amounts.push({ name: cap(clean(a[2])), info: a[1].trim() }); else rest.push(l);
+    }
+    const key = t => low(t).replace(/[^a-z]/g, '');
+    const always = [];
+    for (const x of amounts) { // "½ cup liquid" is the amount for a row called Liquid, if there is one
+      const row = m.rows.find(r => key(x.name) && key(r.name).startsWith(key(x.name)));
+      if (row) row.info = x.info; else always.push({ name: x.name, rule: 'always', info: x.info, opts: [], own: false });
+    }
+    m.rows.unshift(...always); m.notes = rest.join('\n\n');
+    return m;
+  }
+
+  const api = { parse, write, check, loose, fromNotes, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
-  // ---------- the form ----------
+  // ---------- the editor: the chart itself, with things you can type in ----------
   const LABEL = { 'pick one': 'Pick one', 'pick any': 'Pick any', optional: 'Optional', always: 'Always in it' };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const btn = (text, cls, fn, label) => { const b = el('button', cls, text); b.type = 'button'; if (label) { b.title = label; b.setAttribute('aria-label', label); } b.addEventListener('click', fn); return b; };
+  const isSlot = (x, name) => x.text && low(x.text) === low(`{${name}}`);
 
-  /** Fills `host` with a form for the recipe in `body`; calls onChange(newBody) after each edit. */
+  /** Pasted from Google Docs or a web page: keep the list markers that plain text loses. */
+  function pastedList(data) {
+    const html = data.getData('text/html'); if (!/<li\b/i.test(html)) return '';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return [...doc.body.querySelectorAll('li, p, h1, h2, h3, h4, h5, h6')].filter(e => e.tagName === 'LI' || !e.closest('li'))
+      .map(e => { const own = e.cloneNode(true); own.querySelectorAll('ul, ol').forEach(x => x.remove()); const t = own.textContent.replace(/\s+/g, ' ').trim(); return t && (e.tagName === 'LI' ? '- ' : '') + t; }).filter(Boolean).join('\n');
+  }
+
+  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. */
   api.form = function form(host, body, onChange) {
-    const m = parse(body);
-    const warn = el('ul', 'rf-warn');
-    const changed = () => { onChange(write(m)); const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length; };
+    let m = parse(body), combo = null, begun = !!String(body || '').trim();
+    const warn = el('ul', 'rf-warn'), tableAt = el('div', 'rf-table');
+    const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); };
+    const changed = () => { onChange(write(m)); after(); };
     const redraw = sel => { draw(); changed(); if (sel) { const t = host.querySelectorAll(sel); if (t.length) t[t.length - 1].focus(); } };
-    const input = (value, label, set, strip) => {
-      const i = el('input'); i.type = 'text'; i.value = value; i.placeholder = label; i.setAttribute('aria-label', label);
-      i.addEventListener('input', () => { if (strip && strip.test(i.value)) { const at = i.selectionStart - 1; i.value = i.value.replace(strip, ''); i.setSelectionRange(at, at); } set(i.value); changed(); });
+    const input = (value, label, set, strip, cls) => {
+      const i = el('input', cls); i.type = 'text'; i.value = value; i.placeholder = label; i.setAttribute('aria-label', label);
+      i.addEventListener('input', () => { if (strip && strip.test(i.value)) { const at = Math.max(0, i.selectionStart - 1); i.value = i.value.replace(strip, ''); i.setSelectionRange(at, at); } set(i.value); changed(); });
       return i;
     };
+    // Leaving a field by pressing a button must not redraw that button away before it is clicked.
+    let pressed = false;
+    host.onpointerdown = () => { pressed = true; addEventListener('pointerup', () => setTimeout(() => { pressed = false; }), { once: true }); };
+    const settle = fn => (pressed ? addEventListener('pointerup', () => setTimeout(fn), { once: true }) : fn());
     const enter = (i, fn) => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fn(); } });
-    const move = (list, x, by) => { const at = list.indexOf(x), to = at + by; if (to < 0 || to >= list.length) return; list.splice(at, 1); list.splice(to, 0, x); redraw(); };
-    const tick = (on, text, set) => { const l = el('label', 'rf-tick'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.addEventListener('change', () => set(c.checked)); l.append(c, el('span', '', text)); return l; };
-    const section = (title, help) => { const s = el('section', 'rf-sec'); s.append(el('h4', '', title), el('p', 'hint', help)); return s; };
+    const section = (n, title, help) => { const s = el('section', 'rf-sec'), h = el('h4'); h.append(el('span', 'rf-num', n), title); s.append(h, el('p', 'hint', help)); return s; };
 
-    function rowCard(r, i) {
-      const card = el('div', 'rf-card'), head = el('div', 'rf-head'), num = i + 1;
-      const name = input(r.name, 'Row name, like Sweetener', v => {
-        const was = low(`{${r.name}}`); r.name = v; // the steps keep pointing at this row
-        for (const s of m.steps) for (const x of s.in) if (x.text && low(x.text) === was) x.text = `{${v}}`;
-      }, /[:(){}]/g);
-      name.classList.add('rf-name'); name.addEventListener('change', () => draw());
-      const rule = el('select'); rule.setAttribute('aria-label', `How to pick from row ${num}`);
-      for (const k of RULES) { const o = el('option', '', LABEL[k]); o.value = k; rule.append(o); }
-      rule.value = r.rule; rule.addEventListener('change', () => { r.rule = rule.value; redraw(); });
-      const info = input(r.info, r.rule === 'always' ? 'Amount' : 'Amount for the whole row (optional)', v => { r.info = v; });
-      head.append(name, rule, info,
-        btn('↑', 'rf-x', () => move(m.rows, r, -1), `Move row ${num} up`), btn('↓', 'rf-x', () => move(m.rows, r, 1), `Move row ${num} down`),
-        btn('×', 'rf-x', () => {
-          if (r.opts.length && !confirm(`Remove the row “${r.name}” and its boxes?`)) return;
-          m.rows.splice(i, 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.row !== r);
-          for (const s of m.steps) s.in = s.in.filter(x => !x.text || low(x.text) !== low(`{${r.name}}`)); redraw();
-        }, `Remove row ${num}`));
-      card.append(head);
-      if (r.rule === 'always') return card;
-      const list = el('div', 'rf-opts');
-      const add = () => { r.opts.push({ name: '', info: '', cook: false }); redraw(`[data-row="${i}"] .rf-on`); };
-      for (const o of r.opts) {
-        const line = el('div', 'rf-opt');
-        const on = input(o.name, 'Ingredient', v => { o.name = v; }, /[:,]/g); on.classList.add('rf-on');
-        const oi = input(o.info, 'Amount', v => { o.info = v; });
-        enter(on, add); enter(oi, add); on.addEventListener('change', drawCombos);
-        line.append(on, oi, tick(o.cook, 'Cook first', v => { o.cook = v; changed(); }),
-          btn('×', 'rf-x', () => { r.opts.splice(r.opts.indexOf(o), 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.opt !== o); redraw(); }, `Remove ${o.name || 'this box'}`));
-        list.append(line);
+    // ----- 1. the boxes, which are also how a combination is picked -----
+    function tile(r, i, o) {
+      const on = combo && combo.picks.some(p => p.opt === o);
+      if (combo) {
+        const b = btn('', 'rf-tile pick' + (on ? ' on' : '') + (o.cook ? ' cook' : ''), () => {
+          combo.picks = combo.picks.filter(p => p.opt !== o && !(!on && r.rule === 'pick one' && p.row === r));
+          if (!on) combo.picks.push({ row: r, opt: o });
+          redraw(); const again = host.querySelectorAll('.rf-tile.pick')[at]; if (again) again.focus();
+        });
+        const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
+        b.setAttribute('aria-pressed', on); b.append(el('b', '', o.name), el('span', '', o.info)); return b;
       }
-      const foot = el('div', 'rf-foot'); foot.append(btn('+ Add a box', 'btn-mini', add), tick(r.own, 'Leave a “My own” blank to write in', v => { r.own = v; changed(); }));
-      card.dataset.row = i; card.append(list, foot);
-      return card;
+      const t = el('div', 'rf-tile' + (o.cook ? ' cook' : ''));
+      const name = input(o.name, 'Ingredient', v => { o.name = v; }, /[:,]/g, 'rf-on'), info = input(o.info, 'amount', v => { o.info = v; }, null, 'rf-oi');
+      const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', cook: false }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
+      enter(name, () => info.focus()); enter(info, next);
+      const cook = btn('Cook first', 'rf-cook', () => { o.cook = !o.cook; redraw(); }, 'Cook this one first'); cook.setAttribute('aria-pressed', !!o.cook);
+      const tools = el('div', 'rf-tools'); tools.append(cook, btn('×', 'rf-x', () => {
+        r.opts.splice(r.opts.indexOf(o), 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.opt !== o); redraw();
+      }, `Remove ${o.name || 'this box'}`));
+      t.append(name, info, tools); return t;
     }
 
+    function rowOf(r, i) {
+      const row = el('div', 'rf-row' + (r.rule === 'optional' ? ' optional' : '')), lab = el('div', 'rf-label'), tiles = el('div', 'rf-tiles');
+      row.dataset.row = i;
+      if (combo) {
+        lab.append(el('b', '', r.name), el('span', '', LABEL[r.rule]));
+        if (r.rule === 'always') { const t = el('div', 'rf-tile on'); t.append(el('b', '', r.info || r.name), el('span', '', 'always in it')); tiles.append(t); }
+        else r.opts.filter(o => o.name.trim()).forEach(o => tiles.append(tile(r, i, o)));
+        row.append(lab, tiles); return row;
+      }
+      const name = input(r.name, 'Name this row', v => {
+        for (const s of m.steps) for (const x of s.in) if (r.name && isSlot(x, r.name)) x.text = `{${v}}`; // the steps keep pointing at this row
+        r.name = v;
+      }, /[:(){}]/g, 'rf-name');
+      name.addEventListener('input', () => drawSteps());
+      const rule = el('select'); rule.setAttribute('aria-label', 'How to pick');
+      for (const k of RULES) { const o = el('option', '', LABEL[k]); o.value = k; rule.append(o); }
+      rule.value = r.rule; rule.addEventListener('change', () => { r.rule = rule.value; redraw(); });
+      const swap = by => { const to = i + by; if (to < 0 || to >= m.rows.length) return; m.rows.splice(i, 1); m.rows.splice(to, 0, r); redraw(); };
+      const tools = el('div', 'rf-tools');
+      tools.append(btn('↑', 'rf-x', () => swap(-1), 'Move this row up'), btn('↓', 'rf-x', () => swap(1), 'Move this row down'), btn('×', 'rf-x', () => {
+        if (r.opts.some(o => o.name) && !confirm(`Remove the row “${r.name}” and its boxes?`)) return;
+        m.rows.splice(i, 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.row !== r);
+        for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, r.name)); redraw();
+      }, 'Remove this row'));
+      lab.append(name, rule, tools);
+      const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount');
+      if (r.rule === 'always') { const t = el('div', 'rf-tile always'); t.append(amount); tiles.append(t); row.append(lab, tiles); return row; }
+      r.opts.forEach(o => tiles.append(tile(r, i, o)));
+      tiles.append(btn('+ Add a box', 'rf-tile rf-add', () => { r.opts.push({ name: '', info: '', cook: false }); redraw(`[data-row="${i}"] .rf-on`); }));
+      const own = btn(r.own ? 'My own: ________  ×' : '+ “My own” blank', 'rf-tile rf-add' + (r.own ? ' has' : ''), () => { r.own = !r.own; redraw(); }, r.own ? 'Take away the blank' : 'Leave a blank to write in');
+      tiles.append(own); const right = el('div', 'rf-right'); right.append(tiles, amount);
+      row.append(lab, right); return row;
+    }
+
+    function drawChart() {
+      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Nothing to choose in this recipe? Skip to the steps.');
+      if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
+        const bar = el('div', 'rf-pills'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What you are editing');
+        const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
+        pill('Edit the boxes', !combo, () => { combo = null; draw(); });
+        m.combos.forEach(c => pill(c.name || 'New combination', combo === c, () => { combo = c; draw(); }));
+        pill('+ New combination', false, () => { combo = { name: '', picks: [], extra: [] }; m.combos.push(combo); redraw('.rf-combo'); }, 'new'); s.append(bar);
+      }
+      if (combo) {
+        const c = combo, card = el('div', 'rf-card rf-now');
+        const name = input(c.name, 'Name it, like Mint chip', v => { c.name = v; const p = s.querySelector('.rf-pill[aria-pressed=true]'); if (p) p.textContent = v || 'New combination'; }, /:/g, 'rf-combo');
+        const other = input(c.extra.join(', '), 'Anything not in a box, like mint, chocolate chips', v => { c.extra = v.split(',').map(x => x.trim()).filter(Boolean); }, null, 'rf-other');
+        other.addEventListener('change', () => { // extras need a step to go into: the last one, unless told otherwise
+          if (c.extra.length && m.steps.length && !m.steps.some(x => x.in.some(y => isSlot(y, ANY)))) { m.steps[m.steps.length - 1].in.push({ text: `{${ANY}}` }); changed(); settle(drawSteps); }
+        });
+        const done = el('div', 'rf-foot');
+        done.append(btn('Done', 'btn-mini', () => { combo = null; if (!c.name.trim() && !c.picks.length && !c.extra.length) m.combos.splice(m.combos.indexOf(c), 1); redraw(); }), btn('Delete this combination', 'linkish', () => { m.combos.splice(m.combos.indexOf(c), 1); combo = null; redraw(); }));
+        card.append(name, other, done); s.append(card);
+      }
+      m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
+      if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', cook: false }], own: false }); redraw('.rf-label .rf-name'); }));
+      return s;
+    }
+
+    // ----- 2. the steps, and the table they make -----
     function stepCard(s, i) {
-      const card = el('div', 'rf-card'), head = el('div', 'rf-head step');
-      const name = input(s.text, 'What you do, like mix or bake 30 min', v => { s.text = v; }); name.classList.add('rf-name', 'rf-do');
-      name.addEventListener('change', () => draw());
-      head.append(el('b', 'rf-no', String(i + 1)), name, btn('×', 'rf-x', () => {
-        m.steps.splice(i, 1); // what went into it goes into the step that used it
-        for (const t of m.steps) t.in = t.in.flatMap(x => (x.step === s ? s.in : [x]));
-        redraw();
+      const card = el('div', 'rf-card'), head = el('div', 'rf-head'); card.dataset.step = i;
+      const name = input(s.text, i ? 'Then what? Like bake 30 min' : 'What do you do first? Like mix', v => { s.text = v; }, null, 'rf-do');
+      head.append(el('b', 'rf-no', String(i + 1)), name, btn('×', 'rf-x', () => { // what went into it goes into the step that used it
+        m.steps.splice(i, 1); for (const t of m.steps) t.in = t.in.flatMap(x => (x.step === s ? s.in : [x])); redraw();
       }, `Remove step ${i + 1}`));
       const chips = el('div', 'rf-chips');
       s.in.forEach((x, k) => {
         const slot = x.text && x.text.match(/^\{(.+)\}$/);
-        const c = el('span', 'tag ' + (x.step ? 'from' : slot ? 'slot' : ''), x.step ? `Step ${m.steps.indexOf(x.step) + 1}: ${x.step.text || '…'}` : slot ? slot[1] : x.text);
-        c.append(btn('×', '', () => { s.in.splice(k, 1); redraw(); }, 'Remove')); chips.append(c);
+        const c = btn(`${x.step ? 'Step ' + (m.steps.indexOf(x.step) + 1) : slot ? slot[1] : x.text}  ×`, 'rf-chip in' + (x.step ? ' from' : ''), () => { s.in.splice(k, 1); redraw(); }, 'Take this out'); chips.append(c);
       });
-      if (!s.in.length) chips.append(el('span', 'hint', 'Nothing goes in yet.'));
-      const bar = el('div', 'rf-foot'), pick = el('select'); pick.setAttribute('aria-label', `Add to step ${i + 1}`);
-      const opt = (label, val, group) => { const o = el('option', '', label); o.value = val; (group || pick).append(o); };
-      opt('Add…', '');
-      const has = t => s.in.some(x => x.text && low(x.text) === low(t)), group = (label, items) => { if (!items.length) return; const g = el('optgroup'); g.label = label; items.forEach(([a, b]) => opt(a, b, g)); pick.append(g); };
-      const everywhere = new Set(m.steps.flatMap(t => t.in.filter(x => x.text).map(x => low(x.text))));
-      group('What is picked in', m.rows.filter(r => r.name.trim() && !everywhere.has(low(`{${r.name}}`))).map(r => [r.name, `{${r.name}}`]));
-      if (m.combos.length && !everywhere.has(low(`{${ANY}}`))) group('From combinations', [[ANY, `{${ANY}}`]]);
-      group('The result of', loose(m.steps.slice(0, i)).filter(t => loose(m.steps).includes(t)).map(t => [`Step ${m.steps.indexOf(t) + 1}: ${t.text || '…'}`, 'step:' + m.steps.indexOf(t)]));
-      pick.addEventListener('change', () => { if (!pick.value) return; s.in.push(pick.value.startsWith('step:') ? { step: m.steps[+pick.value.slice(5)] } : { text: pick.value }); redraw(); });
-      const typed = el('input', 'rf-ing'); typed.type = 'text'; typed.placeholder = 'or type an ingredient and press Enter'; typed.setAttribute('aria-label', `Type an ingredient for step ${i + 1}`);
-      const put = () => { const v = typed.value.replace(/^\{|\}$/g, '').trim(); if (!v || has(v)) return false; s.in.push({ text: v }); return true; };
+      const more = el('div', 'rf-chips more'), offer = (text, val) => more.append(btn('+ ' + text, 'rf-chip', () => { s.in.push(val); redraw(); }));
+      const used = n => m.steps.some(t => t.in.some(x => isSlot(x, n)));
+      for (const r of m.rows) if (r.name.trim() && !used(r.name)) offer(r.name, { text: `{${r.name}}` });
+      if (m.combos.some(c => c.extra.length) && !used(ANY)) offer('Extras from combinations', { text: `{${ANY}}` });
+      const ends = loose(m.steps); for (const t of m.steps.slice(0, i)) if (ends.includes(t)) offer(`Step ${m.steps.indexOf(t) + 1}`, { step: t });
+      const typed = el('input', 'rf-ing'); typed.type = 'text'; typed.placeholder = 'type another ingredient, then Enter'; typed.setAttribute('aria-label', `Type an ingredient for step ${i + 1}`);
+      const put = () => { const v = typed.value.replace(/[{}]/g, '').trim(); if (!v || s.in.some(x => x.text && low(x.text) === low(v))) return false; s.in.push({ text: v }); return true; };
       enter(typed, () => { if (put()) redraw(`[data-step="${i}"] .rf-ing`); });
-      typed.addEventListener('change', () => { if (typed.isConnected && put()) redraw(); });
-      bar.append(pick, typed); card.dataset.step = i; card.append(head, chips, bar);
-      return card;
+      typed.addEventListener('change', () => { if (typed.isConnected && put()) { typed.value = ''; changed(); settle(drawSteps); } });
+      more.append(typed); card.append(head, el('small', 'hint', 'What goes in'), chips, more); return card;
     }
 
-    let combosAt;
-    function drawCombos() {
-      const s = section('Combinations', 'Name one and tick what goes in it. Leave a row empty to decide when you cook.');
-      m.combos.forEach((c, i) => {
-        const card = el('details', 'rf-card'), sum = el('summary', '', c.name || 'New combination'); card.open = c.open || !c.name;
-        card.addEventListener('toggle', () => { c.open = card.open; });
-        const name = input(c.name, 'Name, like Mint chip', v => { c.name = v; sum.textContent = v || 'New combination'; }, /:/g); name.classList.add('rf-name', 'rf-combo');
-        const head = el('div', 'rf-head step'); head.append(name, btn('×', 'rf-x', () => { m.combos.splice(i, 1); redraw(); }, `Remove ${c.name || 'this combination'}`));
-        card.append(sum, head);
-        for (const r of m.rows.filter(r => r.rule !== 'always' && r.opts.some(o => o.name.trim()))) {
-          const line = el('div', 'rf-pick', null); line.append(el('b', '', r.name || 'Row'));
-          const box = el('div', 'rf-ticks'), ticks = [];
-          for (const o of r.opts.filter(o => o.name.trim())) {
-            const t = tick(c.picks.some(p => p.opt === o), o.name, on => {
-              c.picks = c.picks.filter(p => p.opt !== o && !(on && r.rule === 'pick one' && p.row === r));
-              if (on) c.picks.push({ row: r, opt: o });
-              for (const [oo, cb] of ticks) cb.checked = c.picks.some(p => p.opt === oo);
-              changed();
-            });
-            ticks.push([o, t.firstChild]); box.append(t);
-          }
-          line.append(box); card.append(line);
-        }
-        const other = input(c.extra.join(', '), 'Other ingredients, with commas between', v => { c.extra = v.split(',').map(x => x.trim()).filter(Boolean); });
-        const line = el('div', 'rf-pick'); line.append(el('b', '', 'Other'), other); card.append(line);
-        s.append(card);
-      });
-      s.append(btn('+ Add a combination', 'btn-mini', () => { m.combos.push({ name: '', picks: [], extra: [], open: true }); redraw('.rf-combo'); }));
-      if (combosAt && combosAt.isConnected) combosAt.replaceWith(s);
-      return (combosAt = s);
+    /** The merging table, as the page draws it, with row names where the picks will go. */
+    function paintTable() {
+      const conv = s => { const kids = s.in.map(x => (x.step ? conv(x.step) : { text: x.text.replace(/^\{(.+)\}$/, '$1'), slot: /^\{/.test(x.text), in: [] })); return { text: s.text || '…', at: m.steps.indexOf(s), in: kids.length ? kids : [{ text: 'nothing yet', empty: true, in: [] }] }; };
+      const tops = loose(m.steps).map(conv); tableAt.hidden = !tops.length; if (!tops.length) return tableAt.replaceChildren();
+      const deep = n => (n.d = n.in.length ? 1 + Math.max(...n.in.map(deep)) : 0), count = n => (n.n = n.in.length ? n.in.reduce((t, c) => t + count(c), 0) : 1);
+      const cols = Math.max(...tops.map(deep)); tops.forEach(count);
+      const trs = [], put = (r, td, rs, cs) => { td.rowSpan = rs; td.colSpan = cs; (trs[r] = trs[r] || []).push(td); };
+      const walk = (n, r, until) => {
+        let y = r; for (const c of n.in) { walk(c, y, n.d); y += c.n; }
+        const td = el('td', n.in.length ? 'do' : n.slot ? 'slot' : n.empty ? 'none' : '');
+        if (n.in.length) td.append(btn(n.text, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
+        put(r, td, n.n, 1); if (until - n.d > 1) put(r, el('td', 'gap'), n.n, until - n.d - 1);
+      };
+      let y = 0; for (const t of tops) { walk(t, y, cols + 1); y += t.n; }
+      const table = el('table'); for (const b of m.before.filter(x => x.trim())) { const td = el('td', 'pre', b); td.colSpan = cols + 1; table.insertRow().append(td); }
+      trs.forEach(c => table.insertRow().append(...c)); tableAt.replaceChildren(table);
+    }
+
+    let stepsAt;
+    function drawSteps() {
+      const s = section('2', 'Your steps', 'What you do, in order. Tap what goes in, and the merging table builds itself underneath.');
+      m.steps.forEach((x, i) => s.append(stepCard(x, i)));
+      const named = m.rows.filter(r => r.name.trim());
+      const foot = el('div', 'rf-foot');
+      foot.append(btn(m.steps.length ? '+ Next step' : '+ First step', 'btn-mini', () => { const last = loose(m.steps).slice(-1)[0]; m.steps.push({ text: '', in: last ? [{ step: last }] : [] }); redraw('.rf-do'); }));
+      if (!m.steps.length && named.length > 1) foot.append(btn('Start by mixing everything', 'btn-mini', () => { m.steps.push({ text: 'mix', in: named.map(r => ({ text: `{${r.name}}` })) }); redraw('.rf-do'); }));
+      s.append(foot);
+      const first = el('details', 'rf-first'), ta = el('textarea'); first.open = m.before.length > 0; ta.rows = 2; ta.value = m.before.join('\n'); ta.placeholder = 'Preheat the oven to 350°F'; ta.setAttribute('aria-label', 'Before you start, one per line');
+      ta.addEventListener('input', () => { m.before = ta.value.split('\n'); changed(); });
+      first.append(el('summary', '', 'Anything to do before you start? (heat the oven, grease a pan)'), ta);
+      s.append(first, warn, tableAt);
+      if (stepsAt && stepsAt.isConnected) {
+        const a = document.activeElement, card = stepsAt.contains(a) && a.closest('[data-step]');
+        stepsAt.replaceWith(s);
+        if (card) { const f = s.querySelector(`[data-step="${card.dataset.step}"] .${a.classList[0]}`); if (f) f.focus(); } // keep your place
+      }
+      return (stepsAt = s);
+    }
+
+    function drawStart() {
+      const s = el('section', 'rf-sec rf-start'), ta = el('textarea'); ta.rows = 7; ta.setAttribute('aria-label', 'Paste your recipe notes');
+      ta.placeholder = '½ cup oats\n\nSweeteners\n- Maple syrup\n- Sugar\n\nToppings\n- Nuts';
+      ta.addEventListener('paste', e => { const t = pastedList(e.clipboardData); if (t) { e.preventDefault(); ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end'); } });
+      const go = el('div', 'rf-foot');
+      go.append(btn('Make my chart', 'btn btn-primary', () => { if (!ta.value.trim()) return ta.focus(); m = fromNotes(ta.value); begun = true; redraw(); }),
+        btn('Start with an empty chart', 'btn', () => { begun = true; m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', cook: false }], own: false }); draw(); after(); host.querySelector('.rf-name').focus(); }),
+        btn('Just steps, nothing to choose', 'btn', () => { begun = true; m.steps.push({ text: '', in: [] }); draw(); after(); host.querySelector('.rf-do').focus(); }));
+      s.append(el('h4', '', 'Already have it written down?'), el('p', 'hint', 'Paste it here, from Google Docs or anywhere. Each heading with a list under it becomes a row of boxes.'), ta, go);
+      return s;
     }
 
     function draw() {
-      const rows = section('What you pick from', 'Each row is a group of boxes on the page. For a recipe with nothing to pick, skip to the steps.');
-      m.rows.forEach((r, i) => rows.append(rowCard(r, i)));
-      rows.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', cook: false }], own: false }); redraw('.rf-head:not(.step) .rf-name'); }));
-
-      const steps = section('Steps', 'In the order you do them. The merging table is drawn from these.');
-      const first = el('label', 'rf-first', null), ta = el('textarea'); ta.rows = 2; ta.value = m.before.join('\n'); ta.placeholder = 'Preheat the oven to 350°F';
-      ta.addEventListener('input', () => { m.before = ta.value.split('\n'); changed(); });
-      first.append(el('span', 'hint', 'Before you start, one per line (optional)'), ta); steps.append(first);
-      m.steps.forEach((s, i) => steps.append(stepCard(s, i)));
-      steps.append(btn('+ Add a step', 'btn-mini', () => { const last = loose(m.steps).slice(-1)[0]; m.steps.push({ text: '', in: last ? [{ step: last }] : [] }); redraw('.rf-do'); }));
-
-      const notes = section('Notes', 'Anything else for the page: tips, storage, where the idea came from. Markdown works here.');
-      const nt = el('textarea', 'rf-notes'); nt.rows = 5; nt.value = m.notes; nt.setAttribute('aria-label', 'Notes'); nt.addEventListener('input', () => { m.notes = nt.value; changed(); });
-      notes.append(nt);
-      host.replaceChildren(rows, drawCombos(), steps, warn, notes);
-      const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length;
+      if (!begun) return host.replaceChildren(drawStart());
+      const notes = section('3', 'Notes', 'Tips, storage, where the idea came from. Leave it empty if there is nothing to add.');
+      const nt = el('textarea', 'rf-notes'); nt.rows = 4; nt.value = m.notes; nt.setAttribute('aria-label', 'Notes'); nt.addEventListener('input', () => { m.notes = nt.value; changed(); });
+      notes.append(nt); host.replaceChildren(drawChart(), drawSteps(), notes); after();
     }
     draw();
   };

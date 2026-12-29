@@ -234,7 +234,9 @@
   function openNew(kindName) {
     // most new Garden entries are sessions, but a session needs a skill to belong to
     const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
-    const kind = kindName || usual;
+    // Explorations carries on with what you wrote last, and starts with a recipe
+    const newest = [...state.items].filter(i => !i.error).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    const kind = kindName || (state.cur === 'explorations' ? (newest ? newest.kind : 'recipe') : usual);
     setDoc({ slug: null, kind, values: blankValues(kind), body: '' });
     autoSlug();
   }
@@ -730,6 +732,12 @@
     for (const f of visibleFields()) {
       if (f.custom) continue;
       grid.appendChild(buildField(f));
+    }
+    if (state.kind === 'recipe') { // the title and the chart come first; the rest already has sensible values
+      const more = el('details', 'more-fields field wide'), inner = el('div', 'fields-grid'), skill = state.meta.skillInfo[state.values.skill];
+      more.innerHTML = `<summary>Details <small>${esc([state.values.topic, skill && skill.title, state.values.date].filter(Boolean).join(' · '))}</small></summary>`;
+      grid.querySelectorAll('.field:not([data-key="title"]):not([data-key="summary"])').forEach(f => inner.appendChild(f));
+      more.appendChild(inner); grid.appendChild(more);
     }
     lay.prepend(grid);
     if (isEmblemBadge()) { lay.appendChild(buildArt()); lay.appendChild(buildDisplayCase()); }
