@@ -649,3 +649,6 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 @media (max-width: 700px) {
   .rf-row, .rf-now { grid-template-columns: minmax(0, 1fr); } .rf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.rf-total { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; font-weight: 600; color: var(--lit); white-space: nowrap; }
+.rf-amount.total { border: 1px solid var(--lit); border-radius: 6px; background: var(--box); padding: .4rem .6rem; max-width: 20rem; }
+.rf-both { display: flex; flex-direction: column; gap: .3rem; } .rf-both .rf-tile { flex: 1; } .rf-both .rf-amt { padding: .35rem .5rem; font-size: .88rem; border-color: var(--lit); }

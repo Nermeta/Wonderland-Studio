@@ -13,11 +13,14 @@ Sweetener (pick one): to taste
 - Butter: (melt first)
 - Monk fruit: 5 tbsp
 - Monk fruit + agave: 2 tbsp + 2 tbsp
+Volume (share): ¼ to ⅓ cup
+- Carrots: 1 cup = 96 g
+- Zucchini
 Oats: ½ cup
 ~~~
 
 ~~~ combinations
-Caramel: Custard, Monk fruit, pretzels, sea salt
+Caramel: Custard, Monk fruit, 30 g Carrots, Zucchini, 2 tbsp pretzels, sea salt
 ~~~
 
 ~~~ steps
@@ -29,6 +32,7 @@ Preheat oven to 350°F
     - blend
       - {Body}
       - {Sweetener}
+      - {Volume}
     - {Oats}
     - {Anything else}
 ~~~
@@ -39,15 +43,19 @@ Keep it cold.`;
 
 const m = R.parse(text);
 assert.strictEqual(R.write(m), text, 'a recipe comes back exactly as it was');
-assert.deepStrictEqual(m.rows.map(r => [r.name, r.rule, r.info, r.opts.length, r.own]), [['Body', 'pick one', '', 2, true], ['Sweetener', 'pick one', 'to taste', 5, false], ['Oats', 'always', '½ cup', 0, false]]);
-assert.deepStrictEqual(m.combos[0].picks.map(p => p.opt.name), ['Custard', 'Monk fruit'], 'the exact name wins over a longer one');
-assert.deepStrictEqual(m.combos[0].extra, ['pretzels', 'sea salt']);
+assert.deepStrictEqual(m.rows.map(r => [r.name, r.rule, r.info, r.opts.length, r.own]), [['Body', 'pick one', '', 2, true], ['Sweetener', 'pick one', 'to taste', 5, false], ['Volume', 'share', '¼ to ⅓ cup', 2, false], ['Oats', 'always', '½ cup', 0, false]]);
+assert.deepStrictEqual(m.combos[0].picks.map(p => p.opt.name), ['Custard', 'Monk fruit', 'Carrots', 'Zucchini'], 'the exact name wins over a longer one');
+assert.deepStrictEqual(m.combos[0].extra, ['2 tbsp pretzels', 'sea salt']);
+assert.strictEqual(m.combos[0].picks[2].amt, '30 g');
 assert.deepStrictEqual(m.steps.map(s => s.text), ['melt', 'blend', 'stir in', 'freeze'], 'steps are in the order you do them');
 assert.deepStrictEqual(R.check(m), []);
 assert.deepStrictEqual([m.rows[0].opts[1].prep, ...m.rows[1].opts.slice(1, 3).map(o => `${o.info}|${o.prep}`)], ['cook', '1 cup|soak overnight', '|melt']);
 
 m.rows[0].opts[1].name = 'Egg custard'; // a renamed box stays in its combinations
-assert.ok(R.write(m).includes('Caramel: Egg custard, Monk fruit, pretzels, sea salt'));
+assert.ok(R.write(m).includes('Caramel: Egg custard, Monk fruit, 30 g Carrots, Zucchini, 2 tbsp pretzels, sea salt'));
+m.combos[0].picks[3].amt = '3 tbsp'; assert.ok(/Volume adds up to .*, over the ⅓ cup/.test(R.check(m).join(' ')), R.check(m).join(' '));
+m.combos[0].picks[3].amt = '10 g'; assert.ok(/what it weighs/.test(R.check(m).join(' ')));
+m.rows[2].info = 'some'; assert.ok(/how much there is to share/.test(R.check(m).join(' ')));
 
 const n = R.parse('');
 assert.strictEqual(R.write(n), '');

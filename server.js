@@ -608,7 +608,7 @@ app.post('/api/render', (req, res) => {
 // The website's own recipe drawing, so the quick preview matches the page
 app.get('/api/recipe-parts', (req, res) => {
   const read = f => { try { return fs.readFileSync(path.join(REPO, 'assets', f), 'utf8'); } catch { return ''; } };
-  res.json({ js: read('js/recipe.js'), css: read('css/wonderland.css') + read('css/recipe.css') });
+  res.json({ js: read('js/recipe.js') && read('js/amounts.js') + '\n' + read('js/recipe.js'), css: read('css/wonderland.css') + read('css/recipe.css') });
 });
 
 // ---------- badge upload ----------
