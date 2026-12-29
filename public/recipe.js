@@ -4,7 +4,10 @@
  */
 (function (root) {
   const Amounts = typeof module !== 'undefined' ? require('./amounts') : root.Amounts;
-  const RULES = ['pick one', 'pick any', 'share', 'optional', 'always'];
+  const RULES = ['pick one', 'pick any', 'share', 'always'];
+  /** "pick one, optional" → { rule, optional }. "optional" alone is pick any, as before. */
+  const ruleOf = said => { const t = low(said || 'always').split(/,\s*/); return { rule: t[0] === 'optional' ? 'pick any' : t[0], optional: t.includes('optional') }; };
+  const ruleText = r => (r.rule === 'always' ? '' : !r.optional ? ` (${r.rule})` : r.rule === 'pick any' ? ' (optional)' : ` (${r.rule}, optional)`);
   const low = s => String(s).trim().toLowerCase();
   const PREP = /\s*\(([^():]+?) first\)/i; // "(melt first)": something to do to one ingredient before it goes in
   const prepOf = t => (t.match(PREP) || [])[1] || '';
@@ -37,9 +40,9 @@
         else row.opts.push({ name: o[1].trim(), info: info.replace(PREP, '').trim(), prep: prepOf(info) });
         continue;
       }
-      const r = l.match(/^(.+?)(?:\s*\((pick one|pick any|optional|share|yield)\))?\s*(?::\s*(.*))?$/i);
+      const r = l.match(/^(.+?)(?:\s*\(((?:pick one|pick any|optional|share|yield)(?:,\s*optional)?)\))?\s*(?::\s*(.*))?$/i);
       if (r[2] && low(r[2]) === 'yield') { makes = (r[3] || '').trim(); continue; }
-      rows.push({ name: r[1].trim(), rule: r[2] ? low(r[2]) : 'always', info: r[3] || '', opts: [], own: false });
+      rows.push({ name: r[1].trim(), ...ruleOf(r[2]), info: r[3] || '', opts: [], own: false });
     }
 
     tie(rows);
@@ -92,7 +95,7 @@
       return i.per ? `(per ${bare(i.per)} ${line(name)}: ${i.less ? '-' : '+'}${bare(i.amt)})` : `(${line(name)}: ${box ? 'max ' : ''}${bare(i.amt)})`;
     })].filter(Boolean).join(' ');
     for (const r of m.rows.filter(r => line(r.name))) {
-      choices.push(line(r.name) + (r.rule === 'always' ? '' : ` (${r.rule})`) + (amount(r) ? `: ${amount(r)}` : ''));
+      choices.push(line(r.name) + ruleText(r) + (amount(r) ? `: ${amount(r)}` : ''));
       if (r.rule === 'always') continue;
       for (const o of r.opts.filter(o => line(o.name))) {
         const prep = line(o.prep).replace(/[()]/g, '').replace(/\s+first$/i, '');
@@ -191,8 +194,8 @@
           for (const t of items) { const last = m.steps[m.steps.length - 1]; m.steps.push({ text: t, in: last ? [{ step: last }] : [] }); }
           continue;
         }
-        const said = (l.match(/\((pick one|pick any|optional|share)\)/i) || [])[1];
-        const row = { name: clean(l.replace(/\(.*?\)/g, '')), rule: said ? low(said) : /topping|extra|garnish|optional/i.test(l) ? 'optional' : 'pick one', info: '', opts: [], own: false };
+        const said = (l.match(/\(((?:pick one|pick any|optional|share)(?:,\s*optional)?)\)/i) || [])[1];
+        const row = { name: clean(l.replace(/\(.*?\)/g, '')), ...ruleOf(said || (/topping|extra|garnish|optional/i.test(l) ? 'optional' : 'pick one')), info: '', opts: [], own: false };
         for (const t of items) {
           const prep = prepOf(t), w = Amounts.whens(t.replace(PREP, '')), x = w.info, ifs = w.ifs, max = w.max, a = x.match(AMOUNT), at = x.indexOf(':');
           row.opts.push(at > 0 ? { name: clean(x.slice(0, at)), info: x.slice(at + 1).trim(), prep, ifs, max } : a ? { name: cap(clean(a[2])), info: a[1].trim(), prep, ifs, max } : { name: clean(x), info: '', prep, ifs, max });
@@ -217,7 +220,7 @@
   if (typeof document === 'undefined') return;
 
   // ---------- the editor: the chart itself, with things you can type in ----------
-  const LABEL = { 'pick one': 'Pick one', 'pick any': 'Any, no limit', share: 'Any, with a limit', optional: 'Optional', always: 'Always in it' };
+  const LABEL = { 'pick one': 'Pick one', 'pick any': 'Any, no limit', share: 'Any, with a limit', always: 'Always in it' };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const btn = (text, cls, fn, label) => { const b = el('button', cls, text); b.type = 'button'; if (label) { b.title = label; b.setAttribute('aria-label', label); } b.addEventListener('click', fn); return b; };
   const isSlot = (x, name) => x.text && low(x.text) === low(`{${name}}`);
@@ -307,10 +310,10 @@
     }
 
     function rowOf(r, i) {
-      const row = el('div', 'rf-row' + (r.rule === 'optional' ? ' optional' : '')), lab = el('div', 'rf-label'), tiles = el('div', 'rf-tiles');
+      const row = el('div', 'rf-row' + (r.optional && r.rule !== 'always' ? ' optional' : '')), lab = el('div', 'rf-label'), tiles = el('div', 'rf-tiles');
       row.dataset.row = i;
       if (combo) {
-        lab.append(el('b', '', r.name), el('span', '', LABEL[r.rule]));
+        lab.append(el('b', '', r.name), el('span', '', LABEL[r.rule] + (r.optional && r.rule !== 'always' ? ', optional' : '')));
         if (r.rule === 'always') { const t = el('div', 'rf-tile on'); const g = given(r, combo.picks); t.append(el('b', '', g.info || r.name), el('span', '', g.by ? `with ${low(g.by)}` : 'always in it')); tiles.append(t); }
         else r.opts.filter(o => o.name.trim()).forEach(o => tiles.append(tile(r, i, o)));
         row.append(lab, tiles); return row;
@@ -330,7 +333,8 @@
         forget([r, ...r.opts]); m.rows.splice(i, 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.row !== r);
         for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, r.name)); redraw();
       }, 'Remove this row'));
-      lab.append(name, rule, tools);
+      const skip = el('label', 'rf-skip'), tick = el('input'); tick.type = 'checkbox'; tick.checked = !!r.optional; tick.addEventListener('change', () => { r.optional = tick.checked; row.classList.toggle('optional', tick.checked); changed(); }); skip.append(tick, 'Optional');
+      lab.append(name, rule, ...(r.rule === 'always' ? [] : [skip]), tools);
       const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : r.rule === 'share' ? 'the most this row can hold, like ⅓ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount' + (r.rule === 'share' ? ' total' : ''));
       const more = changes(r, r, i, '.rf-whole'), whole = el('div', 'rf-whole'), top = el('div', 'rf-wline'); top.append(amount, more.add); whole.append(top, more.lines);
       if (r.rule === 'always') { const t = el('div', 'rf-tile always'); t.append(whole); tiles.append(t); row.append(lab, tiles); return row; }

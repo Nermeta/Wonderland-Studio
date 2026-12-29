@@ -89,7 +89,7 @@ Steps
 2. chill overnight`);
 assert.deepStrictEqual(f.rows.map(r => [r.name, r.rule, r.info, r.opts.map(o => [o.name, o.info].join('|')).join('/')]), [
   ['Oats', 'always', '½ cup', ''], ['Liquid', 'always', '½ cup', ''], ['Sweeteners', 'pick one', '', 'Maple syrup|/Honey|2 tbsp'],
-  ['Volume Adders', 'pick one', '¼ - ⅓ cup', 'Shredded carrots|grated fine'], ['Add-ins', 'pick one', '1 serving', 'Berries any kind|'], ['Toppings', 'optional', '', 'Nuts|']]);
+  ['Volume Adders', 'pick one', '¼ - ⅓ cup', 'Shredded carrots|grated fine'], ['Add-ins', 'pick one', '1 serving', 'Berries any kind|'], ['Toppings', 'pick any', '', 'Nuts|']]);
 assert.deepStrictEqual(f.steps.map(s => s.text), ['mix', 'chill overnight']);
 assert.strictEqual(f.steps[1].in[0].step, f.steps[0]);
 assert.strictEqual(f.notes, 'Overnight ideas');
@@ -110,5 +110,10 @@ assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
   n.rows[0].name = 'Barley flakes'; assert.ok(R.write(n).includes('(per 1 cup Barley flakes: +2 cups)'));
   milk.ifs[0].per = '10 g'; assert.ok(/is measured differently/.test(said()), said()); n.rows[0].info = 'to taste'; milk.ifs[0].per = '1 cup'; assert.ok(/has no amount/.test(said()), said());
   assert.strictEqual(R.fromNotes('Serves 4\n½ cup oats').makes, '4 servings');
+}
+{ // optional is its own switch
+  const text = '~~~ choices\nA (pick one, optional): 1 cup\n- x\nB (share, optional): ⅓ cup\n- y\nC (optional)\n- z\nD (pick any)\n- w\nE: 1 cup\n~~~', n = R.parse(text);
+  assert.deepStrictEqual(n.rows.map(r => [r.rule, r.optional]), [['pick one', true], ['share', true], ['pick any', true], ['pick any', false], ['always', false]]); assert.strictEqual(R.write(n), text);
+  assert.deepStrictEqual(R.fromNotes('Toppings\n- Nuts\nBase (pick one, optional)\n- Oats').rows.map(r => [r.rule, r.optional]), [['pick any', true], ['pick one', true]]);
 }
 console.log('recipe tests passed');
