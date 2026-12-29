@@ -232,7 +232,9 @@
   }
 
   function openNew(kindName) {
-    const kind = kindName || Object.keys(col().kinds)[0];
+    // most new Garden entries are sessions, but a session needs a skill to belong to
+    const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
+    const kind = kindName || usual;
     setDoc({ slug: null, kind, values: blankValues(kind), body: '' });
     autoSlug();
   }
