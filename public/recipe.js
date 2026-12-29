@@ -341,7 +341,7 @@
     }
 
     function drawChart() {
-      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. “Do first?” is for things like melt, toast or soak overnight. “If…” makes an amount follow what else is picked. Nothing to choose in this recipe? Skip to the steps.');
+      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. “Do first?” is for things like melt, toast or soak overnight. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
       if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
         const bar = el('div', 'rf-pills'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What you are editing');
         const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
@@ -363,7 +363,7 @@
       const known = el('datalist'); known.id = 'rf-preps';
       for (const w of new Set([...m.rows.flatMap(r => r.opts.map(o => (o.prep || '').trim())).filter(Boolean), 'cook', 'melt', 'toast', 'soak overnight', 'chop', 'chill'])) { const o = el('option'); o.value = w; known.append(o); }
       s.append(known);
-      if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'The page scales every amount from this.')); s.append(l); }
+      if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'Every amount stays in proportion by itself.')); s.append(l); }
       m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
       if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); redraw('.rf-label .rf-name'); }));
       return s;
