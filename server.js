@@ -490,6 +490,10 @@ app.put('/api/conversions', wrap(async (req, res) => {
   res.json(next);
 }));
 
+// What does a cup of this weigh? The USDA's foods first; Claude and the web only when asked.
+app.get('/api/weights', wrap(async (req, res) => { res.json({ results: require('./lib/weights').find(String(req.query.q || '').slice(0, 100)) }); }));
+app.post('/api/weights/ask', wrap(async (req, res) => { res.json({ result: await require('./lib/weights').ask((req.body || {}).name, { apiKey: apiKey(), model: searchModel() }) }); }));
+
 // Is the chat worker reachable? A bare request: any HTTP answer (even 404/405) means the address resolves.
 app.post('/api/site-config/test-worker', wrap(async (req, res) => {
   const v = SiteConfig.validate({ workerUrl: (req.body || {}).workerUrl });

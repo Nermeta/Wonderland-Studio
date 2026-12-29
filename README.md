@@ -174,6 +174,7 @@ On your own computer it binds to `127.0.0.1`, checks the `Host` header (DNS-rebi
 The **Settings** tab edits `config.json` (git-ignored, saved with private permissions) and applies changes at once, no restart:
 - **Claude API key** (write-only: the Studio shows only the last four characters and never sends the key to the browser), with a **Test** button that checks it against the API's free model list. An `ANTHROPIC_API_KEY` environment variable overrides it and is safer on shared computers.
 - **Model** and **web-search model**.
+- **Kitchen conversions**: your own ingredient weights and measures, over the standard ones. The recipe form looks up a weight for any ingredient without one in the USDA's foods (`lib/weights.json`, no internet needed) and keeps the one you pick here. **Search the web** there uses your API key.
 - **Covers from Open Library** on or off (off keeps the Studio fully offline apart from Claude).
 - **Branch prefix** for new branches, and the **preview port**.
 - **Website** (edits the site's own files, so they show up as changed files in the git panel): site title, description, site address, contact email, GitHub username and the **chat worker address** (the Cloudflare Worker URL in `assets/js/chat.js`), with a **Test** button that checks the address answers. Only the changed lines are rewritten.

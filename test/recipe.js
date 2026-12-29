@@ -116,4 +116,5 @@ assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
   assert.deepStrictEqual(n.rows.map(r => [r.rule, r.optional]), [['pick one', true], ['share', true], ['pick any', true], ['pick any', false], ['always', false]]); assert.strictEqual(R.write(n), text);
   assert.deepStrictEqual(R.fromNotes('Toppings\n- Nuts\nBase (pick one, optional)\n- Oats').rows.map(r => [r.rule, r.optional]), [['pick any', true], ['pick one', true]]);
 }
+assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1 cup\nEggs: 2\nFill (share): ⅓ cup\n- Tahini\n- Taro: 1 cup = 100 g\n- My own\nTop (pick any)\n- Matcha: 5 g\n- Nuts\n- None: 1 cup\n~~~')), ['Jicama', 'Tahini', 'Matcha'], 'only what is measured and has no weight');
 console.log('recipe tests passed');

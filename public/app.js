@@ -784,8 +784,19 @@
     $('#recipe-raw').textContent = asText ? 'Back to the form' : 'Edit as text';
     $('#recipe-raw').onclick = () => renderRecipe(!asText);
     $('#f-body').value = state.body;
-    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); });
+    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); }, weightHelp());
   }
+  /** Lets the recipe form look up weights, and keep the ones you accept in Settings → Kitchen conversions. */
+  const weightHelp = () => state.conversions && {
+    find: async name => (await api('/api/weights?q=' + encodeURIComponent(name))).results,
+    ask: state.claude && (async name => (await api('/api/weights/ask', json('POST', { name }))).result),
+    keep: async (name, grams) => {
+      const had = await api('/api/conversions'); // it may have changed in another tab
+      state.conversions = await api('/api/conversions', json('PUT', { ...had, weights: { ...had.weights, [name]: `1 cup = ${grams} g` } }));
+      Amounts.custom(state.conversions); recipeParts = null; toast(`Saved: 1 cup of ${name} = ${grams} g. Every recipe can use it.`); refreshGit();
+    },
+    fail: e => toast(e.message, true)
+  };
   let recipeParts;
   async function recipePreview(v) {
     if (!recipeParts || !recipeParts.js) recipeParts = await api('/api/recipe-parts');
@@ -1459,7 +1470,14 @@
         const name = w.names[0][0].toUpperCase() + w.names[0].slice(1), l = el('div', 'cv-weight'), used = w.names.some(n => mine.has(Amounts.key(n)));
         l.append(el('b', null, esc(name)), el('span', null, `1 cup = ${w.grams} g`), used ? el('small', null, 'using yours') : button('Change', 'linkish', () => { const n = line('weights', name, `1 cup = ${w.grams} g`), to = n.parentElement.querySelector('.cv-to'); to.scrollIntoView({ block: 'center' }); to.focus(); to.select(); }, `Change the weight of ${name}`)); table.append(l);
       }
-      if (!table.children.length) table.append(el('p', 'hint', 'Not in the standard list. Add it to yours above.'));
+      if (table.children.length) return;
+      const note = el('p', 'hint', 'Not in the standard list. Looking in the USDA’s foods…'); table.append(note);
+      clearTimeout(draw.wait); draw.wait = setTimeout(async () => {
+        let found = []; try { found = (await api('/api/weights?q=' + encodeURIComponent(q))).results; } catch (e) { toast(e.message, true); }
+        if (find.value.trim().toLowerCase() !== q) return;
+        note.textContent = found.length ? 'Not in the standard list, but the USDA has these:' : 'No weight found. Add your own above.';
+        for (const w of found) { const l = el('div', 'cv-weight'); l.append(el('b', null, esc(w.name)), el('span', null, `1 cup = ${w.grams} g`), button('Add', 'linkish', () => { const n = line('weights', q[0].toUpperCase() + q.slice(1), `1 cup = ${w.grams} g`); n.scrollIntoView({ block: 'center' }); n.focus(); n.select(); }, `Add ${w.name} to my list`)); table.append(l); }
+      }, 350);
     };
     find.addEventListener('input', draw); draw(); std.append(find, table, el('p', 'hint', 'Weights are from the USDA’s FoodData Central. Brands and how full you pack a cup make a difference, so a kitchen scale beats any chart.')); g.append(std);
   }

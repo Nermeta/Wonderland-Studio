@@ -215,7 +215,16 @@
     return m;
   }
 
-  const api = { parse, write, check, loose, fromNotes, RULES, ANY };
+  /** Ingredients measured by cup or gram whose weight isn't known, so one can't become the other. */
+  const unweighed = m => {
+    const out = new Map(), add = (name, map) => { if (name.trim() && low(name) !== 'none' && (map.volume != null) !== (map.weight != null)) out.set(low(name), name.trim()); };
+    for (const r of m.rows) {
+      if (r.rule === 'always') add(r.name, Amounts.holds(r.info, r.name));
+      else for (const o of r.opts) { const total = r.rule === 'share' && Amounts.limit(r.info); if (r.rule !== 'share') add(o.name, Amounts.holds(o.info || r.info, o.name)); else if (total && total.kind !== 'count') add(o.name, Amounts.links(o.info, total, o.name)); }
+    }
+    return [...out.values()];
+  };
+  const api = { parse, write, check, loose, fromNotes, unweighed, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -233,11 +242,47 @@
       .map(e => { const own = e.cloneNode(true); own.querySelectorAll('ul, ol').forEach(x => x.remove()); const t = own.textContent.replace(/\s+/g, ' ').trim(); return t && (e.tagName === 'LI' ? '- ' : '') + t; }).filter(Boolean).join('\n');
   }
 
-  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. */
-  api.form = function form(host, body, onChange) {
+  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights. */
+  api.form = function form(host, body, onChange, scale) {
     let m = parse(body), combo = null, begun = !!String(body || '').trim();
     const warn = el('ul', 'rf-warn'), tableAt = el('div', 'rf-table');
-    const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); };
+    const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); clearTimeout(weighing); weighing = setTimeout(paintWeights, 700); };
+    // ----- weights nobody has given yet: looked up by themselves, used only once you say so -----
+    let weighing, shut = false; const weightsAt = el('details', 'rf-weights'), looked = new Map(), lines = new Map(), skipped = new Set();
+    weightsAt.hidden = true; weightsAt.addEventListener('toggle', () => { shut = !weightsAt.open; });
+    async function paintWeights() {
+      if (!scale || !host.isConnected) return;
+      const names = unweighed(m).filter(n => !skipped.has(low(n)));
+      await Promise.all(names.filter(n => !looked.has(low(n))).map(async n => { try { looked.set(low(n), await scale.find(n)); } catch { /* asked again after the next edit */ } }));
+      if (!host.isConnected) return;
+      const now = unweighed(m).filter(n => !skipped.has(low(n)) && looked.has(low(n))), rows = now.map(n => lines.get(low(n)) || lines.set(low(n), weightLine(n)).get(low(n)));
+      const list = weightsAt.lastElementChild; weightsAt.hidden = !now.length; if (!now.length) return;
+      weightsAt.firstElementChild.textContent = `${now.length} ingredient${now.length > 1 ? 's have' : ' has'} no weight yet`; weightsAt.open = !shut;
+      if (rows.length !== list.children.length || rows.some((r, i) => list.children[i] !== r)) list.replaceChildren(...rows); // leaves a line you are in alone
+    }
+    function weightLine(name) {
+      const line = el('div', 'rf-weigh'), pick = el('select'), own = el('input'), note = el('p', 'hint'), found = looked.get(low(name)); pick.setAttribute('aria-label', `Weight of ${name}`);
+      const option = (w, i) => { const o = el('option', '', `1 cup = ${w.grams} g: ${w.name}`); o.value = i; return o; };
+      found.forEach((w, i) => pick.append(option(w, i))); const type = el('option', '', 'Type it myself'); type.value = 'own'; pick.append(type);
+      own.type = 'text'; own.inputMode = 'decimal'; own.placeholder = 'grams in a cup'; own.setAttribute('aria-label', `Grams in a cup of ${name}`);
+      const show = () => { own.hidden = pick.value !== 'own'; }; pick.addEventListener('change', () => { show(); if (!own.hidden) own.focus(); });
+      const keep = async () => {
+        const g = pick.value === 'own' ? parseFloat(own.value) : found[pick.value].grams; if (!(g > 0)) { note.textContent = 'Type a number of grams, like 120.'; return own.focus(); }
+        try { await scale.keep(name, g); looked.delete(low(name)); lines.delete(low(name)); if (host.isConnected) { redraw(); paintWeights(); } } catch (e) { scale.fail(e); }
+      };
+      enter(own, keep); if (!found.length) note.textContent = 'The USDA has no weight for this one.';
+      line.append(el('b', '', name), pick, own, btn('Use this', 'btn-mini', keep, `Use this weight for ${name}`));
+      if (scale.ask) line.append(btn('Search the web', 'linkish', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Searching…'; note.textContent = '';
+        try {
+          const w = await scale.ask(name); if (!w) { note.textContent = 'No page with a weight turned up. You can type one yourself.'; return; }
+          found.push(w); type.before(option(w, found.length - 1)); pick.value = String(found.length - 1); show();
+          const a = el('a', '', w.source); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; note.replaceChildren('Claude found this on ', a, '. Check it before you use it.');
+        } catch (x) { scale.fail(x); } finally { b.disabled = false; b.textContent = 'Search the web'; }
+      }, `Search the web for the weight of ${name}`));
+      line.append(btn('Skip', 'linkish', () => { skipped.add(low(name)); paintWeights(); }, `Skip ${name}`), note); show(); return line;
+    }
+    weightsAt.append(el('summary'), el('p', 'hint', 'With a weight, cups and grams can convert. Pick the closest match, and it’s kept in Settings for every recipe.'), el('div', 'rf-weigh-list'));
     const changed = () => { onChange(write(m)); after(); };
     const redraw = sel => { draw(); changed(); if (sel) { const t = host.querySelectorAll(sel); if (t.length) t[t.length - 1].focus(); } };
     const input = (value, label, set, strip, cls) => {
@@ -371,6 +416,7 @@
       if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'Every amount stays in proportion by itself.')); s.append(l); }
       m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
       if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); redraw('.rf-label .rf-name'); }));
+      if (!combo) s.append(weightsAt);
       return s;
     }
 
