@@ -6,12 +6,40 @@
   const Amounts = typeof module !== 'undefined' ? require('./amounts') : root.Amounts;
   const RULES = ['pick one', 'pick any', 'share', 'always'];
   /** "pick one, optional" → { rule, optional }. "optional" alone is pick any, as before. */
-  const ruleOf = said => { const t = low(said || 'always').split(/,\s*/); return { rule: t[0] === 'optional' ? 'pick any' : t[0], optional: t.includes('optional') }; };
-  const ruleText = r => (r.rule === 'always' ? '' : !r.optional ? ` (${r.rule})` : r.rule === 'pick any' ? ' (optional)' : ` (${r.rule}, optional)`);
+  const ruleOf = said => { const t = low(said || 'always').split(/,\s*/); return { rule: t[0] === 'optional' ? 'pick any' : t[0], optional: t.includes('optional'), ...(t.includes('method') && { method: true }) }; };
+  const ruleText = r => (r.method ? ` (${r.rule}${r.optional ? ', optional' : ''}, method)` : r.rule === 'always' ? '' : !r.optional ? ` (${r.rule})` : r.rule === 'pick any' ? ' (optional)' : ` (${r.rule}, optional)`);
   const low = s => String(s).trim().toLowerCase();
   const PREP = /\s*\(([^():]+?) first\)/i; // "(melt first)": something to do to one ingredient before it goes in
   const prepOf = t => (t.match(PREP) || [])[1] || '';
   const ANY = 'Anything else';
+  // ----- steps that only happen with, or without, some boxes: when = [{ not, row, opt }], or { extra } for a combination's extras -----
+  const refOf = (rows, n) => {
+    const any = n.match(/^any\s+(.+)$/i), row = rows.find(r => low(r.name) === low(any ? any[1] : n)); if (low(n) === low(ANY)) return { extra: true, row: 'extra', opt: null };
+    const hit = !any && find(rows, n); return hit ? { row: hit.row, opt: hit.opt } : row ? { row, opt: null } : null;
+  };
+  const whenOf = (rows, text) => { const c = Amounts.clauses(text), refs = c.when.map(w => ({ not: w.not, ...refOf(rows, w.name) })); return refs.length && refs.every(w => w.row) ? { text: c.text, when: refs } : { text, when: [] }; };
+  const refName = w => (w.extra ? ANY : w.opt ? w.opt.name.split(/[():,]/)[0].trim() : w.row ? `any ${w.row.name.trim()}` : '');
+  const set = when => (when || []).filter(w => w.row && refName(w) && refName(w) !== 'any').map(w => ({ ...w, name: refName(w) }));
+  const whenText = when => ['with', 'without'].map(k => { const n = set(when).filter(w => !!w.not === (k === 'without')).map(w => w.name.replace(/[():,]/g, '')); return n.length ? ` (${k} ${n.join(', ')})` : ''; }).join('');
+  /** The one box a {Butter} in a step means. A row of the same name comes first. */
+  const boxOf = (rows, text) => {
+    const n = (String(text || '').match(/^\{(.+)\}$/) || [])[1], hit = n ? rows.flatMap(r => r.opts.map(o => ({ row: r, opt: o }))).filter(x => low(x.opt.name) === low(n)) : [];
+    return hit.length === 1 && !rows.some(r => low(r.name) === low(n)) ? hit[0] : null;
+  };
+  /** "melt first" on a box, the old way, becomes a step of its own in front of the step its row goes into. */
+  function lift(m) {
+    for (const r of m.rows) for (const o of r.opts) {
+      const text = String(o.prep || '').trim(), slot = `{${o.name}}`, to = text && m.steps.find(s => s.in.some(x => x.text && low(x.text) === low(`{${r.name}}`)));
+      if (!to || !boxOf(m.rows, slot) || m.steps.some(s => s.in.some(x => x.text && low(x.text) === low(slot)))) continue;
+      const same = to.in.map(x => x.step).find(s => s && low(s.text) === low(text) && s.in.every(x => (boxOf(m.rows, x.text) || {}).row === r));
+      if (same) same.in.push({ text: slot });
+      else { const s = { text, in: [{ text: slot }] }; m.steps.splice(m.steps.indexOf(to), 0, s); to.in.splice(to.in.findIndex(x => x.text && low(x.text) === low(`{${r.name}}`)), 0, { step: s }); }
+      o.prep = '';
+    }
+    return m;
+  }
+  /** Do these picks make it happen? */
+  const happens = (when, c) => Amounts.met(set(when), w => (w.extra ? c.extra.length > 0 : c.picks.some(p => (w.opt ? p.opt === w.opt : p.row === w.row && low(p.opt.name) !== 'none'))));
   const ifsOf = x => x.ifs || [];
   /** Pulls "(custard: ½)" out of every amount and ties it to the box it means. */
   const tie = rows => {
@@ -40,7 +68,7 @@
         else row.opts.push({ name: o[1].trim(), info: info.replace(PREP, '').trim(), prep: prepOf(info) });
         continue;
       }
-      const r = l.match(/^(.+?)(?:\s*\(((?:pick one|pick any|optional|share|yield)(?:,\s*optional)?)\))?\s*(?::\s*(.*))?$/i);
+      const r = l.match(/^(.+?)(?:\s*\(((?:pick one|pick any|optional|share|yield)(?:,\s*(?:optional|method))*)\))?\s*(?::\s*(.*))?$/i);
       if (r[2] && low(r[2]) === 'yield') { makes = (r[3] || '').trim(); continue; }
       rows.push({ name: r[1].trim(), ...ruleOf(r[2]), info: r[3] || '', opts: [], own: false });
     }
@@ -65,8 +93,8 @@
       (stack.length ? stack[stack.length - 1].in : tops).push(n); stack.push(n);
     }
     const walk = n => {
-      const s = { text: n.text, in: [] };
-      for (const c of n.in) s.in.push(c.in.length ? { step: walk(c) } : { text: c.text });
+      const s = { ...whenOf(rows, n.text), in: [] };
+      for (const c of n.in) s.in.push(c.in.length ? { step: walk(c) } : whenOf(rows, c.text));
       steps.push(s); return s;
     };
     tops.forEach(walk);
@@ -111,8 +139,8 @@
     }));
     const steps = m.before.map(line).filter(Boolean).map(l => l.replace(/^- /, ''));
     const put = (s, pad) => {
-      steps.push(`${pad}- ${line(s.text) || 'step'}`);
-      for (const i of s.in) if (i.step) put(i.step, pad + '  '); else if (line(i.text)) steps.push(`${pad}  - ${line(i.text)}`);
+      steps.push(`${pad}- ${line(s.text) || 'step'}${whenText(s.when)}`);
+      for (const i of s.in) if (i.step) put(i.step, pad + '  '); else if (line(i.text)) steps.push(`${pad}  - ${line(i.text)}${whenText(i.when)}`);
     };
     loose(m.steps).forEach(s => put(s, ''));
     block('steps', steps);
@@ -125,9 +153,11 @@
     const line = s => String(s || '').trim(), notes = [], named = m.rows.filter(r => r.name.trim());
     const used = new Set(m.steps.flatMap(s => s.in.filter(i => i.text).map(i => low(i.text))));
     if (m.steps.length) {
-      const left = named.filter(r => !used.has(low(`{${r.name}}`)));
+      const left = named.filter(r => !r.method && !used.has(low(`{${r.name}}`)) && !(r.opts.some(o => o.name.trim()) && !r.own && r.opts.every(o => !o.name.trim() || low(o.name) === 'none' || used.has(low(`{${o.name}}`)))));
       if (left.length) notes.push(`Not used in any step yet, so not in the table: ${left.map(r => r.name).join(', ')}.`);
       if (m.combos.some(c => c.extra.length) && !used.has(low(`{${ANY}}`))) notes.push(`Your combinations have other ingredients. Add “${ANY}” to the step where they go in.`);
+      const asked = m.steps.flatMap(s => [s, ...s.in]).flatMap(x => set(x.when));
+      for (const r of named.filter(r => r.method)) for (const o of r.opts.filter(o => o.name.trim() && low(o.name) !== 'none')) if (!asked.some(w => w.opt === o || (w.row === r && !w.opt)) && !m.rows.some(q => [q, ...q.opts].some(x => ifsOf(x).some(i => i.opt === o)))) notes.push(`Picking ${o.name} changes nothing yet. Under a step or an ingredient, press “only if…” and choose it.`);
       const ends = loose(m.steps);
       if (ends.length > 1) notes.push(`These steps never join up: ${ends.map(s => s.text || 'unnamed step').join(', ')}. Add them to a later step.`);
     } else if (named.length) notes.push('Without steps, the page lists what is picked instead of drawing the merging table.');
@@ -224,7 +254,7 @@
     }
     return [...out.values()];
   };
-  const api = { parse, write, check, loose, fromNotes, unweighed, RULES, ANY };
+  const api = { parse, write, check, loose, fromNotes, unweighed, lift, RULES, ANY };
   if (typeof module !== 'undefined') module.exports = api; else root.Recipe = api;
   if (typeof document === 'undefined') return;
 
@@ -320,37 +350,77 @@
       const add = btn('if…', 'rf-ifadd', () => { x.ifs.push({ name: '', amt: '', opt: null }); draw(); after(); const all = host.querySelectorAll(`[data-row="${i}"] ${at} .rf-if`); if (all.length) all[all.length - 1].querySelector('select').focus(); }, `Change the ${capped ? 'max' : 'amount'} of ${x.name || 'this'} when something else is picked`);
       return { lines, add };
     }
-    const forget = opts => { for (const x of m.rows.flatMap(r => [r, ...r.opts])) x.ifs = ifsOf(x).filter(i => !i.opt || !opts.includes(i.opt)); };
+    /** "Only with Swirl, and without Strawberry": the lines under a step or an ingredient, and the button that adds one. */
+    function whenLines(x, what, at) {
+      const box = el('div', 'rf-whens'), when = x.when || (x.when = []);
+      const choose = (label, val) => { const s = el('select'); s.setAttribute('aria-label', label); s.now = val; return s; }, put = (to, v, t) => { const o = el('option', '', t); o.value = v; to.append(o); };
+      const back = k => { redraw(); const all = host.querySelectorAll(`${at} .rf-when`); if (all[k]) all[k].querySelector('select:last-of-type').focus(); };
+      when.forEach((w, k) => {
+        const l = el('div', 'rf-when'), same = !w.not && w.row && when.slice(0, k).some(q => !q.not && q.row === w.row);
+        const how = choose('With or without'); put(how, '', 'with'); put(how, '1', 'without'); how.value = w.not ? '1' : ''; how.addEventListener('change', () => { w.not = !!how.value; back(k); });
+        const pick = choose('Which pick'); put(pick, '', 'pick one…'); let now = '';
+        m.rows.forEach((r, n) => {
+          const os = r.opts.filter(o => o.name.trim() && low(o.name) !== 'none'); if (r.rule === 'always' || !r.name.trim() || !os.length) return;
+          const g = el('optgroup'); g.label = r.name; if (os.length > 1) put(g, `${n}`, `anything in ${r.name}`); if (r === w.row && !w.opt) now = `${n}`;
+          for (const o of os) { put(g, `${n}.${r.opts.indexOf(o)}`, o.name); if (o === w.opt) now = `${n}.${r.opts.indexOf(o)}`; } pick.append(g);
+        });
+        if (w.extra || m.combos.some(c => c.extra.length)) put(pick, 'extra', 'extras from combinations'); if (w.extra) now = 'extra';
+        put(pick, 'new', '+ a new way to make it…'); pick.value = now;
+        pick.addEventListener('change', () => {
+          const v = pick.value; if (v === 'new') return naming();
+          const [n, j] = v.split('.'); w.extra = v === 'extra'; w.row = w.extra ? 'extra' : v ? m.rows[n] : null; w.opt = v && !w.extra && j != null ? m.rows[n].opts[j] : null; back(k);
+        });
+        const naming = () => { // "Swirl" becomes a box in a row that isn't an ingredient
+          const i = el('input'); i.type = 'text'; i.placeholder = 'name it, like Swirl'; i.setAttribute('aria-label', 'Name the new way to make it'); let done = false;
+          const add = () => {
+            const name = i.value.replace(/[:,()]/g, ' ').replace(/\s+/g, ' ').trim(); if (done) return; done = true; if (!name) return back(k);
+            const same = find(m.rows, name); let r = same && low(same.opt.name) === low(name) ? same.row : m.rows.find(r => r.method), o = r && r.opts.find(o => low(o.name) === low(name));
+            if (!r) m.rows.unshift(r = wayRow()); if (!o) r.opts.push(o = { name, info: '', prep: '' });
+            w.extra = false; w.row = r; w.opt = o; back(k);
+          };
+          enter(i, add); i.addEventListener('change', () => settle(add)); pick.replaceWith(i); i.focus();
+        };
+        l.append(el('span', '', !k ? 'only' : same ? 'or' : 'and'), how, pick, btn('×', 'rf-x', () => { when.splice(k, 1); redraw(); }, 'Remove this condition')); box.append(l);
+      });
+      const add = btn(when.length ? '+ and…' : 'only if…', 'rf-ifadd', () => { when.push({ not: false, row: null, opt: null }); back(when.length - 1); }, `${when.length ? 'Add another condition for' : 'Say when to use'} ${what}`);
+      return { box, add };
+    }
+    const wayRow = () => ({ name: m.rows.some(r => low(r.name) === 'how to make it') ? 'Another way' : 'How to make it', rule: 'pick one', optional: true, method: true, info: '', opts: [], own: false });
+    const forget = opts => {
+      for (const x of m.steps.flatMap(s => [s, ...s.in])) if (x.when) x.when = x.when.filter(w => !opts.includes(w.opt) && !opts.includes(w.row));
+      for (const x of m.rows.flatMap(r => [r, ...r.opts])) x.ifs = ifsOf(x).filter(i => !i.opt || !opts.includes(i.opt));
+    };
 
     // ----- 1. the boxes, which are also how a combination is picked -----
     const weighs = name => { const g = Amounts.weightOf(name); return g ? `1 cup = ${Math.round(g)} g (known)` : '1 cup = ? g (optional)'; };
     function tile(r, i, o) {
       const on = combo && combo.picks.find(p => p.opt === o);
       if (combo) {
-        const b = btn('', 'rf-tile pick' + (on ? ' on' : '') + (o.prep ? ' prep' : ''), () => {
+        const b = btn('', 'rf-tile pick' + (on ? ' on' : ''), () => {
           combo.picks = combo.picks.filter(p => p.opt !== o && !(!on && r.rule === 'pick one' && p.row === r));
           if (!on) combo.picks.push({ row: r, opt: o });
           redraw(); const again = host.querySelectorAll('.rf-tile.pick')[at]; if (again) again.focus();
         });
         const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
-        b.setAttribute('aria-pressed', !!on); const g = given(o, combo.picks); b.append(el('b', '', o.name), el('span', '', g.by ? `${g.info}, with ${low(g.by)}` : o.info)); if (o.prep) b.append(el('span', 'first', `${o.prep} first`));
+        b.setAttribute('aria-pressed', !!on); const g = given(o, combo.picks); b.append(el('b', '', o.name), el('span', '', g.by ? `${g.info}, with ${low(g.by)}` : o.info));
         if (!on || r.rule !== 'share') return b;
         const both = el('div', 'rf-both'), amt = input(on.amt || '', 'an even share', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
       }
-      const t = el('div', 'rf-tile' + (o.prep ? ' prep' : ''));
-      const name = input(o.name, 'Ingredient', v => { o.name = v; if (/ g\b/.test(info.placeholder)) info.placeholder = weighs(v); }, /[:,]/g, 'rf-on'), info = input(o.info, r.rule !== 'share' ? 'amount' : (Amounts.limit(r.info) || {}).kind === 'count' ? 'one serving, like ¼ cup' : weighs(o.name), v => { o.info = v; }, null, 'rf-oi');
+      const t = el('div', 'rf-tile');
+      const name = input(o.name, 'Ingredient', v => {
+        if (boxOf(m.rows, `{${o.name}}`)) for (const s of m.steps) for (const x of s.in) if (isSlot(x, o.name)) x.text = `{${v}}`; // the steps keep pointing at this box
+        o.name = v; if (/ g\b/.test(info.placeholder)) info.placeholder = weighs(v); }, /[:,]/g, 'rf-on'), info = input(o.info, r.rule !== 'share' ? 'amount' : (Amounts.limit(r.info) || {}).kind === 'count' ? 'one serving, like ¼ cup' : weighs(o.name), v => { o.info = v; }, null, 'rf-oi');
       const next = () => { r.opts.splice(r.opts.indexOf(o) + 1, 0, { name: '', info: '', prep: '' }); redraw(); host.querySelectorAll(`[data-row="${i}"] .rf-on`)[r.opts.indexOf(o) + 1].focus(); };
       enter(name, () => info.focus()); enter(info, next);
-      const prep = input(o.prep, 'do first?', v => { o.prep = v; t.classList.toggle('prep', !!v.trim()); }, /[()]/g, 'rf-prep');
-      prep.title = 'Something to do to this ingredient first, like melt, toast or soak overnight. It becomes its own step.'; prep.setAttribute('aria-label', `Do first to ${o.name || 'this ingredient'}`);
-      prep.setAttribute('list', 'rf-preps'); enter(prep, next);
+      const prep = el('span', 'first', o.prep ? `${o.prep} first: a step, once ${r.name || 'this row'} is in one` : '');
       const more = changes(o, r, i, `.rf-tiles > :nth-child(${r.opts.indexOf(o) + 1})`);
       const tools = el('div', 'rf-tools'); tools.append(prep, more.add, btn('×', 'rf-x', () => {
-        forget([o]);
+        forget([o]); if (boxOf(m.rows, `{${o.name}}`)) for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, o.name));
         r.opts.splice(r.opts.indexOf(o), 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.opt !== o); redraw();
       }, `Remove ${o.name || 'this box'}`));
       const max = r.rule === 'share' ? [input(o.max || '', 'max, like 2 tbsp (optional)', v => { o.max = v; }, /[():]/g, 'rf-oi rf-max')] : [];
       if (max[0]) max[0].title = 'The most of this one, however much room the row has.';
+      if (r.method) { info.placeholder = 'a few words about it (optional)'; more.add.hidden = true; }
       t.append(name, info, ...max, more.lines, tools); return t;
     }
 
@@ -369,16 +439,17 @@
       }, /[:(){}]/g, 'rf-name');
       name.addEventListener('input', () => drawSteps());
       const rule = el('select'); rule.setAttribute('aria-label', 'How to pick');
-      for (const k of RULES) { const o = el('option', '', LABEL[k]); o.value = k; rule.append(o); }
+      for (const k of r.method ? RULES.slice(0, 2) : RULES) { const o = el('option', '', LABEL[k]); o.value = k; rule.append(o); }
       rule.value = r.rule; rule.addEventListener('change', () => { r.rule = rule.value; redraw(); });
       const swap = by => { const to = i + by; if (to < 0 || to >= m.rows.length) return; m.rows.splice(i, 1); m.rows.splice(to, 0, r); redraw(); };
       const tools = el('div', 'rf-tools');
       tools.append(btn('↑', 'rf-x', () => swap(-1), 'Move this row up'), btn('↓', 'rf-x', () => swap(1), 'Move this row down'), btn('×', 'rf-x', () => {
         if (r.opts.some(o => o.name) && !confirm(`Remove the row “${r.name}” and its boxes?`)) return;
         forget([r, ...r.opts]); m.rows.splice(i, 1); for (const c of m.combos) c.picks = c.picks.filter(p => p.row !== r);
-        for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, r.name)); redraw();
+        for (const s of m.steps) s.in = s.in.filter(x => !isSlot(x, r.name) && !r.opts.some(o => isSlot(x, o.name) && !boxOf(m.rows, x.text))); redraw();
       }, 'Remove this row'));
       const skip = el('label', 'rf-skip'), tick = el('input'); tick.type = 'checkbox'; tick.checked = !!r.optional; tick.addEventListener('change', () => { r.optional = tick.checked; row.classList.toggle('optional', tick.checked); changed(); }); skip.append(tick, 'Optional');
+      if (r.method) lab.append(el('em', '', 'A way to make it, not an ingredient'));
       lab.append(name, rule, ...(r.rule === 'always' ? [] : [skip]), tools);
       const amount = input(r.info, r.rule === 'always' ? 'how much, like ½ cup' : r.rule === 'share' ? 'the most this row can hold, like ⅓ cup' : 'amount for the whole row, if they all use the same', v => { r.info = v; }, null, 'rf-amount' + (r.rule === 'share' ? ' total' : ''));
       const more = changes(r, r, i, '.rf-whole'), whole = el('div', 'rf-whole'), top = el('div', 'rf-wline'); top.append(amount, more.add); whole.append(top, more.lines);
@@ -386,12 +457,12 @@
       r.opts.forEach(o => tiles.append(tile(r, i, o)));
       tiles.append(btn('+ Add a box', 'rf-tile rf-add', () => { r.opts.push({ name: '', info: '', prep: '' }); redraw(`[data-row="${i}"] .rf-on`); }));
       const own = btn(r.own ? 'My own: ________  ×' : '+ “My own” blank', 'rf-tile rf-add' + (r.own ? ' has' : ''), () => { r.own = !r.own; redraw(); }, r.own ? 'Take away the blank' : 'Leave a blank to write in');
-      tiles.append(own); const right = el('div', 'rf-right'); if (r.rule === 'share') { const t = el('div', 'rf-total'); t.append(el('span', '', 'Altogether, up to'), whole); right.append(t, tiles); } else right.append(tiles, whole);
+      if (!r.method) tiles.append(own); const right = el('div', 'rf-right'); if (r.rule === 'share') { const t = el('div', 'rf-total'); t.append(el('span', '', 'Altogether, up to'), whole); right.append(t, tiles); } else right.append(tiles, ...(r.method ? [] : [whole]));
       row.append(lab, right); return row;
     }
 
     function drawChart() {
-      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. “Do first?” is for things like melt, toast or soak overnight. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
+      const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Something to melt, toast or soak first? That’s a step, further down. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
       if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
         const bar = el('div', 'rf-pills'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What you are editing');
         const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
@@ -410,12 +481,10 @@
         done.append(btn('Done', 'btn-mini', () => { combo = null; if (!c.name.trim() && !c.picks.length && !c.extra.length) m.combos.splice(m.combos.indexOf(c), 1); redraw(); }), btn('Delete this combination', 'linkish', () => { m.combos.splice(m.combos.indexOf(c), 1); combo = null; redraw(); }));
         card.append(name, other, done); s.append(card);
       }
-      const known = el('datalist'); known.id = 'rf-preps';
-      for (const w of new Set([...m.rows.flatMap(r => r.opts.map(o => (o.prep || '').trim())).filter(Boolean), 'cook', 'melt', 'toast', 'soak overnight', 'chop', 'chill'])) { const o = el('option'); o.value = w; known.append(o); }
-      s.append(known);
       if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'Every amount stays in proportion by itself.')); s.append(l); }
       m.rows.forEach((r, i) => { if (!combo || r.name.trim()) s.append(rowOf(r, i)); });
       if (!combo) s.append(btn('+ Add a row', 'btn-mini', () => { m.rows.push({ name: '', rule: 'pick one', info: '', opts: [{ name: '', info: '', prep: '' }], own: false }); redraw('.rf-label .rf-name'); }));
+      if (!combo) s.append(btn('+ Add a way to make it, like Swirl', 'btn-mini', () => { const r = wayRow(); r.opts.push({ name: '', info: '', prep: '' }); m.rows.push(r); redraw(`[data-row="${m.rows.length - 1}"] .rf-on`); }));
       if (!combo) s.append(weightsAt);
       return s;
     }
@@ -427,27 +496,57 @@
       head.append(el('b', 'rf-no', String(i + 1)), name, btn('×', 'rf-x', () => { // what went into it goes into the step that used it
         m.steps.splice(i, 1); for (const t of m.steps) t.in = t.in.flatMap(x => (x.step === s ? s.in : [x])); redraw();
       }, `Remove step ${i + 1}`));
-      const chips = el('div', 'rf-chips');
+      const chips = el('div', 'rf-chips'), own = whenLines(s, `step ${i + 1}`, `[data-step="${i}"] > .rf-whens`), ifs = [];
       s.in.forEach((x, k) => {
         const slot = x.text && x.text.match(/^\{(.+)\}$/);
-        const c = btn(`${x.step ? 'Step ' + (m.steps.indexOf(x.step) + 1) : slot ? slot[1] : x.text}  ×`, 'rf-chip in' + (x.step ? ' from' : ''), () => { s.in.splice(k, 1); redraw(); }, 'Take this out'); chips.append(c);
+        const c = btn(`${x.step ? 'Step ' + (m.steps.indexOf(x.step) + 1) : slot ? slot[1] : x.text}  ×`, 'rf-chip in' + (x.step ? ' from' : ''), () => { s.in.splice(k, 1); redraw(); }, 'Take this out'); if (x.step) return chips.append(c);
+        const one = whenLines(x, slot ? slot[1] : x.text, `[data-step="${i}"] [data-in="${k}"]`), both = el('span', 'rf-chipif'); both.append(c, one.add); chips.append(both);
+        if (x.when.length) { const l = el('div', 'rf-onlyif'); l.dataset.in = k; l.append(el('b', '', slot ? slot[1] : x.text), one.box); ifs.push(l); }
       });
       const more = el('div', 'rf-chips more'), offer = (text, val) => more.append(btn('+ ' + text, 'rf-chip', () => { s.in.push(val); redraw(); }));
+      const reaches = (a, b) => a === b || a.in.some(x => x.step && reaches(x.step, b)); // a later step gets it anyway
       const used = n => m.steps.some(t => t.in.some(x => isSlot(x, n)));
-      for (const r of m.rows) if (r.name.trim() && !used(r.name)) offer(r.name, { text: `{${r.name}}` });
+      for (const r of m.rows) if (r.name.trim() && !r.method) {
+        const at = m.steps.flatMap(t => t.in.filter(x => isSlot(x, r.name)).map(x => ({ t, when: !set(x.when).length && set(t.when).length ? t.when : null })));
+        if (!at.length) offer(r.name, { text: `{${r.name}}` });
+        else if (at.length === 1 && at[0].when && !reaches(s, at[0].t)) { // somewhere else the rest of the time
+          const w = set(at[0].when), flip = w.every(q => q.not === w[0].not && (q.not || q.row === w[0].row)) && (!w[0].not || w.length === 1 || w.every(q => q.row === w[0].row));
+          offer(`${r.name} otherwise`, { text: `{${r.name}}`, when: flip ? w.map(q => ({ not: !q.not, row: q.row, opt: q.opt, extra: q.extra })) : [] });
+        }
+      }
+      const some = m.rows.filter(r => r.name.trim() && r.rule !== 'always' && !r.method).map(r => [r, r.opts.filter(o => o.name.trim() && low(o.name) !== 'none' && boxOf(m.rows, `{${o.name}}`) && !used(o.name))]).filter(x => x[1].length);
+      if (some.length) { // "toast" is for the nuts, not for every topping
+        const one = el('select', 'rf-chip rf-one'); one.setAttribute('aria-label', `Put one box in step ${i + 1}`); one.append(el('option', '', '+ just one box…'));
+        for (const [r, os] of some) { const g = el('optgroup'); g.label = r.name; for (const o of os) { const x = el('option', '', o.name); x.value = o.name; g.append(x); } one.append(g); }
+        one.addEventListener('change', () => { s.in.push({ text: `{${one.value}}` }); redraw(); }); more.append(one);
+      }
       if (m.combos.some(c => c.extra.length) && !used(ANY)) offer('Extras from combinations', { text: `{${ANY}}` });
       const ends = loose(m.steps); for (const t of m.steps.slice(0, i)) if (ends.includes(t)) offer(`Step ${m.steps.indexOf(t) + 1}`, { step: t });
       const typed = el('input', 'rf-ing'); typed.type = 'text'; typed.placeholder = 'type another ingredient, then Enter'; typed.setAttribute('aria-label', `Type an ingredient for step ${i + 1}`);
       const put = () => { const v = typed.value.replace(/[{}]/g, '').trim(); if (!v || s.in.some(x => x.text && low(x.text) === low(v))) return false; s.in.push({ text: v }); return true; };
       enter(typed, () => { if (put()) redraw(`[data-step="${i}"] .rf-ing`); });
       typed.addEventListener('change', () => { if (typed.isConnected && put()) { typed.value = ''; changed(); settle(drawSteps); } });
-      more.append(typed); card.append(head, el('small', 'hint', 'What goes in'), chips, more); return card;
+      more.append(typed); card.append(head, own.box, own.add, el('small', 'hint', 'What goes in'), chips, ...ifs, more); return card;
     }
 
     /** The merging table, as the page draws it, with row names where the picks will go. */
     function paintTable() {
-      const conv = s => { const kids = s.in.map(x => (x.step ? conv(x.step) : { text: x.text.replace(/^\{(.+)\}$/, '$1'), slot: /^\{/.test(x.text), in: [] })); return { text: s.text || '…', at: m.steps.indexOf(s), in: kids.length ? kids : [{ text: 'nothing yet', empty: true, in: [] }] }; };
-      const tops = loose(m.steps).map(conv); tableAt.hidden = !tops.length; if (!tops.length) return tableAt.replaceChildren();
+      // while you edit a combination, it is that one's table; otherwise everything, with when it happens
+      const told = x => (set(x.when).length ? Amounts.tell(set(x.when)) : ''), on = x => !combo || happens(x.when, combo), many = t => m.steps.flatMap(s => s.in).filter(x => isSlot(x, t)).length > 1;
+      const alone = o => m.steps.some(s => s.in.some(x => isSlot(x, o.name) && boxOf(m.rows, x.text) && on(x)));
+      const conv = s => {
+        const go = on(s), kids = s.in.flatMap(x => {
+          if (x.step) return conv(x.step);
+          const slot = (x.text.match(/^\{(.+)\}$/) || [])[1]; if (!on(x) || (!go && (!slot || set(x.when).length || many(slot)))) return [];
+          const box = combo && slot && boxOf(m.rows, x.text), row = combo && slot && m.rows.find(r => low(r.name) === low(slot)), picks = !combo || !slot ? [] : low(slot) === low(ANY) ? combo.extra : combo.picks.filter(p => (box ? p.opt === box.opt : p.row === row && low(p.opt.name) !== 'none' && !alone(p.opt))).map(p => p.opt.name);
+          if (box && !picks.length) return [];
+          if (combo && slot && !picks.length && (!row || row.rule !== 'always') && (!row || row.optional || row.rule !== 'pick one' || combo.picks.some(p => p.row === row))) return [];
+          return picks.length ? picks.map(text => ({ text, in: [] })) : [{ text: slot || x.text, slot: !!slot, only: combo ? '' : told(x), in: [] }];
+        });
+        if (!go || (combo && s.in.length && !kids.length) || (combo && kids.length === 1 && s.in.length > 1 && !told(s) && Amounts.joins(s.text) && !s.in.every(x => boxOf(m.rows, x.text)))) return kids;
+        return [{ text: s.text || '…', only: combo ? '' : told(s), at: m.steps.indexOf(s), in: kids.length ? kids : [{ text: 'nothing yet', empty: true, in: [] }] }];
+      };
+      const tops = loose(m.steps).flatMap(conv); tableAt.hidden = !tops.length; if (!tops.length) return tableAt.replaceChildren();
       const deep = n => (n.d = n.in.length ? 1 + Math.max(...n.in.map(deep)) : 0), count = n => (n.n = n.in.length ? n.in.reduce((t, c) => t + count(c), 0) : 1);
       const cols = Math.max(...tops.map(deep)); tops.forEach(count);
       const trs = [], put = (r, td, rs, cs) => { td.rowSpan = rs; td.colSpan = cs; (trs[r] = trs[r] || []).push(td); };
@@ -455,6 +554,7 @@
         let y = r; for (const c of n.in) { walk(c, y, n.d); y += c.n; }
         const td = el('td', n.in.length ? 'do' : n.slot ? 'slot' : n.empty ? 'none' : '');
         if (n.in.length) td.append(btn(n.text, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
+        if (n.only) { td.classList.add('only'); td.append(el('small', '', `only ${n.only}`)); }
         put(r, td, n.n, 1); if (until - n.d > 1) put(r, el('td', 'gap'), n.n, until - n.d - 1);
       };
       let y = 0; for (const t of tops) { walk(t, y, cols + 1); y += t.n; }
@@ -464,7 +564,7 @@
 
     let stepsAt;
     function drawSteps() {
-      const s = section('2', 'Your steps', 'What you do, in order. Tap what goes in, and the merging table builds itself underneath.');
+      const s = section('2', 'Your steps', 'What you do, in order. Tap what goes in, and the merging table builds itself underneath. “Only if…” is for a step you sometimes skip: your boxes in it move on to the next step. What you typed into it, or gave its own “only if…”, is left out.');
       m.steps.forEach((x, i) => s.append(stepCard(x, i)));
       const named = m.rows.filter(r => r.name.trim());
       const foot = el('div', 'rf-foot');
@@ -497,6 +597,7 @@
 
     function draw() {
       if (!begun) return host.replaceChildren(drawStart());
+      lift(m);
       const notes = section('3', 'Notes', 'Tips, storage, where the idea came from. Leave it empty if there is nothing to add.');
       const nt = el('textarea', 'rf-notes'); nt.rows = 4; nt.value = m.notes; nt.setAttribute('aria-label', 'Notes'); nt.addEventListener('input', () => { m.notes = nt.value; changed(); });
       notes.append(nt); host.replaceChildren(drawChart(), drawSteps(), notes); after();

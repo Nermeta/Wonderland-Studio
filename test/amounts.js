@@ -75,6 +75,13 @@ for (const [bad, why] of [[{ units: { cup: '9 tbsp' } }, /standard meaning/], [{
 A.custom({ weights: { 'Rolled oats': '1 cup = 90 g', 'Quick oats': '1 cup = 95 g' } }); assert.deepStrictEqual(['oats', 'Old-fashioned oats', 'quick oats', 'steel cut oats'].map(A.weightOf), [90, 90, 95, 156], 'every name for the same thing, unless it has its own');
 A.custom(null); assert.strictEqual(A.weightOf('flour'), 125); assert.strictEqual(A.read('1 stick'), null);
 
+// steps that only happen sometimes
+assert.deepStrictEqual(A.clauses('whip (2 min) (with Swirl) (without Kiwi, Fig)'), { text: 'whip (2 min)', when: [{ not: false, name: 'Swirl' }, { not: true, name: 'Kiwi' }, { not: true, name: 'Fig' }] });
+{ const w = [{ row: 1, name: 'a' }, { row: 1, name: 'b' }, { row: 2, name: 'c' }, { row: 2, not: true, name: 'd' }], met = (...on) => A.met(w, x => on.includes(x.name));
+  assert.deepStrictEqual([met('a', 'c'), met('b', 'c'), met('a', 'b'), met('a', 'c', 'd'), A.met([], () => false), A.met(undefined)], [true, true, false, false, true, true]); assert.strictEqual(A.tell(w), 'with a or b and c, without d'); }
+
+assert.deepStrictEqual(['stir in', 'whip together', 'freeze, then churn', 'bake 30 min', 'mix, then bake', 'blend'].map(A.joins), [true, true, false, false, false, false]);
+
 const site = path.join(process.env.JEKYLL_REPO || path.join(__dirname, '..', 'site'), 'assets', 'js', 'amounts.js');
 if (fs.existsSync(site)) assert.strictEqual(fs.readFileSync(site, 'utf8'), fs.readFileSync(path.join(__dirname, '..', 'public', 'amounts.js'), 'utf8'), 'the website and the Studio must use the same amounts.js');
 console.log('amount tests passed');

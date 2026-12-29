@@ -290,6 +290,22 @@
   /** The conversions everyone has, to show in Settings. */
   const measures = [['1 tbsp', '3 tsp'], ['1 cup', '16 tbsp'], ['1 fl oz', '2 tbsp'], ['1 pint', '2 cups'], ['1 quart', '4 cups'], ['1 tsp', '4.93 ml'], ['1 cup', '237 ml'], ['1 liter', '1000 ml'], ['1 oz', '28.35 g'], ['1 lb', '16 oz'], ['1 kg', '1000 g']];
 
-  const api = { custom, problems, weightOf, weights, measures, key, whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
+  /* Steps that only happen sometimes: "whip (with Swirl) (without Strawberry, Blueberry)". */
+  /** Takes those off the end of a line: { text, when: [{ not, name }] }. */
+  function clauses(line) {
+    let text = String(line), m; const when = [];
+    while ((m = text.match(/^(.*?)\s*\((with|without)\s+([^()]+)\)\s*$/i))) { text = m[1]; when.unshift(...m[3].split(',').map(n => ({ not: /out$/i.test(m[2]), name: n.trim() })).filter(w => w.name)); }
+    return { text: text.trim(), when };
+  }
+  const byRow = when => { const g = new Map(); for (const w of when) if (!w.not) g.set(w.row, [...(g.get(w.row) || []), w]); return [...g.values()]; };
+  /** Does it happen? One of the boxes named from each row must be picked, and none of the "without" ones. */
+  const met = (when, has) => byRow(when || []).every(g => g.some(has)) && !(when || []).some(w => w.not && has(w));
+  /** "with Swirl and Mint or Basil, without Strawberry or Blueberry" */
+  const tell = when => [byRow(when).map(g => g.map(w => w.name).join(' or ')).join(' and ').replace(/^(?=.)/, 'with '), when.filter(w => w.not).map(w => w.name).join(' or ').replace(/^(?=.)/, 'without ')].filter(Boolean).join(', ');
+
+  /** A step that only puts things together, like "stir in", has nothing to do when one thing is left. "Mix, then bake" does. */
+  const joins = text => /^(?:mix|stir|fold|combine|add|toss|top|garnish|sprinkle|swirl|layer)\b|\btogether\b/i.test(text) && !/,|\bthen\b|\d/i.test(text);
+
+  const api = { joins, clauses, met, tell, custom, problems, weightOf, weights, measures, key, whens, first, holds, shift, vary, scale, say, swap, skipped, read, limit, lead, write, links, shows, step, share, KIND };
   if (typeof module !== 'undefined') module.exports = api; else root.Amounts = api;
 })(this);

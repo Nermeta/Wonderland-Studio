@@ -117,4 +117,17 @@ assert.strictEqual(R.write(R.parse(R.write(f))), R.write(f));
   assert.deepStrictEqual(R.fromNotes('Toppings\n- Nuts\nBase (pick one, optional)\n- Oats').rows.map(r => [r.rule, r.optional]), [['pick any', true], ['pick one', true]]);
 }
 assert.deepStrictEqual(R.unweighed(R.parse('~~~ choices\nOats: ½ cup\nJicama: 1 cup\nEggs: 2\nFill (share): ⅓ cup\n- Tahini\n- Taro: 1 cup = 100 g\n- My own\nTop (pick any)\n- Matcha: 5 g\n- Nuts\n- None: 1 cup\n~~~')), ['Jicama', 'Tahini', 'Matcha'], 'only what is measured and has no weight');
+{ // steps that only happen sometimes
+  const text = '~~~ choices\nHow to make it (pick one, optional, method)\n- Swirl\nBase: 2 cups\nFlavors (pick any)\n- Strawberry\n- Mint\nSyrup liquid (pick one)\n- Juice\n- Water\n~~~\n\n~~~ combinations\nMint swirl: Swirl, Mint, Water\nPlain mint: Mint\n~~~\n\n~~~ steps\n- churn\n  - fold in (with Swirl)\n    - whip to stiff peaks (with Swirl)\n      - {Base}\n    - simmer into a syrup (with Swirl)\n      - {Flavors}\n      - ¼ cup sugar\n      - {Syrup liquid} (without Strawberry)\n      - food coloring (without Strawberry, any Syrup liquid)\n  - serve it (with cream)\n~~~';
+  const n = R.parse(text), way = n.rows[0]; assert.strictEqual(R.write(n), text); assert.strictEqual(way.method, true); assert.deepStrictEqual(R.check(n), []);
+  assert.strictEqual(n.steps.length, 4); assert.strictEqual(n.steps[0].text, 'whip to stiff peaks'); assert.ok(n.steps[3].in.some(x => x.text === 'serve it (with cream)'), 'just words');
+  way.opts[0].name = 'Ripple'; assert.ok(R.write(n).includes('whip to stiff peaks (with Ripple)'), 'follows a new name');
+  way.opts.push({ name: 'Chunky', info: '' }); assert.ok(/Picking Chunky changes nothing/.test(R.check(n).join(' ')));
+}
+{ // "melt first" becomes a step for that box
+  const n = R.lift(R.parse('~~~ choices\nFat (pick one)\n- Butter: 2 tbsp (melt first)\n- Oil\n- Ghee: (melt first)\nTop (pick any)\n- Nuts: (toast first)\n~~~\n\n~~~ steps\n- mix\n  - {Fat}\n~~~')), out = R.write(n);
+  assert.ok(out.includes('- mix\n  - melt\n    - {Butter}\n    - {Ghee}\n  - {Fat}\n'), out); assert.ok(out.includes('- Butter: 2 tbsp\n')); assert.ok(out.includes('- Nuts: (toast first)'), 'waits until its row is in a step');
+  assert.strictEqual(R.write(R.lift(R.parse(out))), out); assert.ok(!/Fat/.test(R.check(n).join(' ')));
+  assert.ok(!/Not used/.test(R.check(R.parse('~~~ choices\nTop (pick any)\n- Nuts\n- Seeds\n~~~\n\n~~~ steps\n- mix\n  - {Nuts}\n  - {Seeds}\n~~~')).join(' ')));
+}
 console.log('recipe tests passed');
