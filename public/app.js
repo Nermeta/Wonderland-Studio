@@ -80,7 +80,8 @@
   function fromServer(kindName, raw) {
     const v = blankValues(kindName);
     for (const f of col().kinds[kindName].fields) {
-      if (f.hidden || !(f.key in raw)) continue;
+      if (f.hidden) continue;
+      if (!(f.key in raw)) { if ((f.type === 'ref' || f.type === 'select') && !f.required) v[f.key] = ''; continue; } // the starting pick is for new entries: saving an old one must not add it
       const x = raw[f.key];
       if (f.type === 'list') v[f.key] = (Array.isArray(x) ? x : x == null ? [] : [x]).map(String);
       else if (f.type === 'bool') v[f.key] = !!x;
@@ -736,7 +737,7 @@
     if (state.kind === 'recipe') { // the title and the chart come first; the rest already has sensible values
       const more = el('details', 'more-fields field wide'), inner = el('div', 'fields-grid'), skill = state.meta.skillInfo[state.values.skill];
       more.innerHTML = `<summary>Details <small>${esc([state.values.topic, skill && skill.title, state.values.date].filter(Boolean).join(' · '))}</small></summary>`;
-      grid.querySelectorAll('.field:not([data-key="title"]):not([data-key="summary"])').forEach(f => inner.appendChild(f));
+      grid.querySelectorAll('.field:not([data-key="title"]):not([data-key="summary"]):not([data-key="difficulty"])').forEach(f => inner.appendChild(f));
       more.appendChild(inner); grid.appendChild(more);
     }
     lay.prepend(grid);
@@ -803,13 +804,14 @@
     },
     fail: e => toast(e.message, true)
   };
+  const LEVEL = { novice: '♦', apprentice: '♣', journeyman: '♠', expert: '♥' };
   let recipeParts;
   async function recipePreview(v) {
     if (!recipeParts || !recipeParts.js) recipeParts = await api('/api/recipe-parts');
     if (!recipeParts.js) return null; // a website without recipe pages
     const { html } = await api('/api/render', json('POST', { markdown: state.body })), skill = state.meta.skillInfo[v.skill];
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Raleway:wght@300;400;600&display=swap" rel="stylesheet"><style>${recipeParts.css}:root{--nav-height:0px}</style></head><body><main class="rc">
-      <header class="rc-head"><h1>${esc(v.title || 'Untitled')}</h1>${v.summary ? `<p class="rc-sum">${esc(v.summary)}</p>` : ''}${skill ? `<p class="rc-skill">Part of ${esc(skill.title)} in the Garden</p>` : ''}</header>
+      <header class="rc-head"><h1>${esc(v.title || 'Untitled')}</h1>${v.summary ? `<p class="rc-sum">${esc(v.summary)}</p>` : ''}${LEVEL[v.difficulty] ? `<p class="rc-level rc-level-${v.difficulty}">${LEVEL[v.difficulty]} ${v.difficulty[0].toUpperCase()}${v.difficulty.slice(1)}</p>` : ''}${skill ? `<p class="rc-skill">Part of ${esc(skill.title)} in the Garden</p>` : ''}</header>
       <article class="rc-body" id="rcBody" data-title="${esc(v.title || 'Untitled')}">${html}</article><div class="rc-print" id="rcPrint"></div></main><script>${recipeParts.js.replace(/<\/script/gi, '<\\/script')}<\/script></body></html>`;
   }
 
