@@ -1882,6 +1882,7 @@
       renderTabs();
       $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
       $('#btn-new').textContent = `+ New ${col().singular}`;
+      state.savedKey = snapshot(); // nothing written yet, so nothing to ask about
       if (want === 'journal') openJournal(); // first, so it's ready to type in
       await loadList();
       openNew();

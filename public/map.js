@@ -3,7 +3,10 @@
 const PinMap = ({ el, esc, toast, store, button, actions }) => {
   const $ = s => document.querySelector(s), VIEW = 'ws.map.view';
   const KINDS = [['memory', 'Memory', '♥'], ['favorite', 'Favorite place', '★'], ['learned', 'Learned here', '✎'], ['want', 'Want to go', '⚑']].map(([id, label, glyph]) => ({ id, label, glyph }));
-  let L, map, layer, draft, draftMark, pins = [], trips = [], trip = '', show = 'all', marks = {}, starting;
+  let L, map, layer, draft, draftMark, pins = [], trips = [], trip = '', dated = false, show = 'all', marks = {}, starting;
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const dateOf = p => ('date' in p ? p.date : p.kind === 'want' ? '' : p.at.slice(0, 10)); // one still waiting from before pins had dates
+  const nice = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
   const kindOf = id => KINDS.find(k => k.id === id) || KINDS[0];
   const icon = (k, on) => L.divIcon({ className: '', html: `<span class="mp-pin ${k.id}${on ? ' on' : ''}">${k.glyph}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
 
@@ -41,6 +44,7 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
   }
   function write(p) {
     draft = { ...p }; $('#mp-name').value = p.name; $('#mp-text').value = p.note || '';
+    $('#mp-date').value = p.id ? dateOf(p) : p.kind === 'want' ? '' : today(); dated = !!p.id;
     $('#mp-trip').innerHTML = '<option value="">No trip</option>' + trips.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(''); $('#mp-trip').value = trips.some(t => t.id === p.trip) ? p.trip : '';
     $('#mp-form-title').textContent = p.id ? 'Edit pin' : 'New pin'; $('#mp-form').hidden = false; map.closePopup(); draw(); drawDraft();
     $('#mp-form').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); $('#mp-name').focus({ preventScroll: true });
@@ -50,14 +54,15 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
     if (!draft) return;
     draftMark = L.marker([draft.lat, draft.lng], { icon: icon(kindOf(draft.kind), true), draggable: true, zIndexOffset: 1000 }).addTo(map);
     draftMark.on('dragend', () => place(draftMark.getLatLng()));
-    chips('#mp-kinds', KINDS, draft.kind, k => { draft.kind = k; drawDraft(); });
+    chips('#mp-kinds', KINDS, draft.kind, k => { draft.kind = k; if (!dated) $('#mp-date').value = k === 'want' ? '' : today(); drawDraft(); });
   }
   function close() { $('#mp-q').value = ''; draft = null; $('#mp-form').hidden = true; drawDraft(); draw(); }
   async function save() {
     if (!draft) return;
+    if ($('#mp-date').validity.badInput) { toast('Finish the date, or clear it.', true); return $('#mp-date').focus(); }
     const name = $('#mp-name').value.trim(); if (!name) { toast('Give the pin a name.', true); return $('#mp-name').focus(); }
     const b = $('#mp-save'); b.disabled = true;
-    try { if (await actions.save({ ...draft, name, note: $('#mp-text').value.trim(), trip: $('#mp-trip').value })) close(); } finally { b.disabled = false; }
+    try { if (await actions.save({ ...draft, name, note: $('#mp-text').value.trim(), trip: $('#mp-trip').value, date: $('#mp-date').value })) close(); } finally { b.disabled = false; }
   }
   const DEG = String.raw`([NSEW])?\s*([+-]?\d+(?:\.\d+)?)\s*(?:°|º)?\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|”|'')\s*)?([NSEW])?`;
   /** "35.01, 135.76", "35.01 N 135.76 E" or 35°00'41.8"N 135°46'05.2"E, read here without asking anyone. */
@@ -93,7 +98,7 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
   function chips(root, list, on, go) { $(root).replaceChildren(...list.map(k => { const b = button((k.glyph ? k.glyph + ' ' : '') + k.label, 'jn-kind', () => go(k.id)); b.setAttribute('aria-pressed', String(k.id === on)); return b; })); }
   function details(p) {
     const k = kindOf(p.kind), t = trips.find(x => x.id === p.trip);
-    const box = el('div', 'jn-main', `<b>${esc(p.name)}</b><div class="m">${esc(k.label)}${t ? ' · ' + esc(t.name) : ''}${p.waiting ? ` <span class="pill warn">${p.why ? 'not accepted' : 'on this device, not sent yet'}</span>` : ''}</div>${p.note ? `<p>${esc(p.note)}</p>` : ''}${p.why ? `<p class="hint">${esc(p.why)}</p>` : ''}`);
+    const box = el('div', 'jn-main', `<b>${esc(p.name)}</b><div class="m">${esc(k.label)}${dateOf(p) ? ' · ' + esc(nice(dateOf(p))) : ''}${t ? ' · ' + esc(t.name) : ''}${p.waiting ? ` <span class="pill warn">${p.why ? 'not accepted' : 'on this device, not sent yet'}</span>` : ''}</div>${p.note ? `<p>${esc(p.note)}</p>` : ''}${p.why ? `<p class="hint">${esc(p.why)}</p>` : ''}`);
     const tools = el('div', 'jn-tools');
     if (!p.waiting) tools.append(button('Edit', 'linkish small', () => { if (draft && !confirm('Leave the pin you’re writing?')) return; write(p); map.panTo([p.lat, p.lng]); }));
     tools.append(button('Delete', 'linkish small', () => { if (confirm(`Delete the pin “${p.name}”?`)) { if (draft && draft.id === p.id) close(); actions.remove(p); } }));
@@ -107,7 +112,8 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
     for (const p of list) if (!draft || p.id !== draft.id) marks[p.id] = L.marker([p.lat, p.lng], { icon: icon(kindOf(p.kind)), title: p.name, alt: p.name }).bindPopup(() => details(p)).addTo(layer);
     chips('#mp-show', [{ id: 'all', label: 'All' }, ...KINDS], show, k => { show = k; draw(); });
     const ul = $('#mp-list'); ul.replaceChildren();
-    for (const p of [...list].reverse()) {
+    // newest first, and places without a date after them
+    for (const p of [...list].sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.at.localeCompare(a.at))) {
       const li = el('li', 'jn-note'), go = button('', `mp-pin ${kindOf(p.kind).id}`, () => { map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14)); if (marks[p.id]) marks[p.id].openPopup(); $('#mp-map').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
       go.textContent = kindOf(p.kind).glyph; go.setAttribute('aria-label', `Show ${p.name} on the map`); li.append(go, details(p)); ul.appendChild(li);
     }
@@ -117,6 +123,7 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
   $('#mp-search').addEventListener('submit', e => { e.preventDefault(); find(); });
   $('#mp-here').addEventListener('click', here);
   $('#mp-save').addEventListener('click', save);
+  $('#mp-date').addEventListener('input', () => { dated = true; });
   $('#mp-cancel').addEventListener('click', close);
   $('#mp-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
   return { open, set(p, t, current) { pins = p; trips = t; trip = current; draw(); } };

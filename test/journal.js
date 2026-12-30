@@ -25,10 +25,12 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server'), f
   assert.strictEqual((await call('DELETE', 'journal/trips/' + trip)).status, 400, 'a trip with notes stays');
 
   // pins
-  const pin = { id: 'pin-00001', at: note.at, kind: 'favorite', name: 'Noodles', note: '', lat: 34.5, lng: -112.9, trip };
+  const pin = { id: 'pin-00001', at: note.at, kind: 'favorite', name: 'Noodles', note: '', lat: 34.5, lng: -112.9, trip, date: '2019-05-04' };
   await call('POST', 'journal/pins', pin); r = await call('POST', 'journal/pins', pin); assert.deepStrictEqual(r.pins, [pin], 'sent twice, kept once');
-  for (const bad of [{ lat: 91 }, { lng: '5' }, { lat: null }, { kind: 'x' }, { name: ' ' }]) assert.strictEqual((await call('POST', 'journal/pins', { ...pin, id: 'pin-00002', ...bad })).status, 400, JSON.stringify(bad));
+  for (const bad of [{ lat: 91 }, { lng: '5' }, { lat: null }, { kind: 'x' }, { name: ' ' }, { date: '2027-02-30' }, { date: 'May' }]) assert.strictEqual((await call('POST', 'journal/pins', { ...pin, id: 'pin-00002', ...bad })).status, 400, JSON.stringify(bad));
   r = await call('PUT', 'journal/pins/pin-00001', { name: 'Best noodles' }); assert.deepStrictEqual(r.pins, [{ ...pin, name: 'Best noodles' }]);
+
+  r = await call('PUT', 'journal/pins/pin-00001', { date: '' }); assert.strictEqual(r.pins[0].date, '', 'a date is optional');
 
   // nothing private reaches the website's folder
   assert.deepStrictEqual(fs.readdirSync(site), ['_config.yml']); assert.ok(fs.readFileSync(file, 'utf8').includes('Quiet'));
@@ -57,6 +59,9 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server'), f
   for (const l of ['type: journey', 'season: spring', 'year: 2027', 'region: Central China']) assert.ok(text.includes(l), l); assert.ok(!/^date:/m.test(text), 'no exact date');
   assert.deepStrictEqual((await call('GET', 'c/field-notes')).journeys, [{ slug: 'roots', title: 'Roots' }]);
   for (const id of ['library', 'discoveries', 'explorations', 'field-notes', 'chronicles']) assert.ok(Object.values(COLLECTIONS.find(c => c.id === id).kinds).some(k => k.fields.some(f => f.key === 'journey')), id);
+
+  const { date: _, ...undated } = pin; fs.writeFileSync(file, JSON.stringify({ trips: [], notes: [], pins: [undated, { ...undated, id: 'pin-00003', kind: 'want' }] }));
+  assert.deepStrictEqual((await call('GET', 'journal')).pins.map(p => p.date), ['2027-04-02', ''], 'older pins take the day they were made');
 
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log('journal tests passed');
