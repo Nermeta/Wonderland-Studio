@@ -688,3 +688,62 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .rf-sec > h4 .rf-fold { margin-left: auto; color: var(--lit); } .rf-sec.shut { margin-bottom: 1rem; } .rf-sec.shut > :not(h4) { display: none; }
 .rf-row.folded { grid-template-columns: minmax(0, 1fr); } .rf-bar { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 44px; padding: .5rem .8rem; border: 1px solid var(--deep); border-left-width: 6px; border-radius: 8px; background: var(--box); color: var(--text); font: 400 .9rem var(--body); text-align: left; cursor: pointer; } .rf-bar:hover, .rf-bar:focus-visible { border-color: var(--lit); }
 .rf-bar b { flex: none; max-width: 55%; overflow-wrap: anywhere; } .rf-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6de; } .rf-foldall { display: flex; justify-content: flex-end; margin: -.2rem 0 .5rem; } .rf-label > .rf-fold { align-self: flex-start; color: #fff; }
+
+/* ---------- daily log ---------- */
+.dl-top .field { margin: 0; display: flex; align-items: center; gap: .6rem; }
+.dl-top .field span { margin: 0; }
+.dl-skill { border: 1px solid var(--line); border-radius: 4px; padding: .9rem 1rem; margin: 0 0 1rem; background: rgba(3,6,16,.35); }
+.dl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .6rem; }
+.dl-head h3 { margin: 0; font: 600 1rem var(--body); color: var(--brass-hi); }
+.dl-checks { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .8rem; }
+.dl-checks input[type=text] { width: 11rem; padding: .4rem .6rem; font-size: .85rem; }
+.dl-check { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; font-size: .9rem; }
+.dl-checks .dl-check { border: 1px solid var(--line); border-radius: 999px; padding: .35rem .85rem; min-height: 36px; }
+.dl-checks .dl-check:has(:checked) { border-color: var(--teal); background: rgba(0,229,204,.1); }
+.dl-check input { accent-color: var(--teal); width: 1rem; height: 1rem; margin: 0; flex: none; }
+.dl-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; }
+.dl-row .field { margin-bottom: .3rem; }
+.dl-private { margin-top: .4rem; font-size: .8rem; }
+.dl-private small { color: var(--muted); }
+.dl-more { max-width: 20rem; margin-bottom: 1rem; }
+@media (max-width: 560px) { .dl-row { grid-template-columns: minmax(0, 1fr); gap: .4rem; } }
+
+/* ---------- guide ---------- */
+.what-goes { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 4px; padding: .55rem .9rem; font-size: .88rem; }
+.what-goes summary { cursor: pointer; color: var(--teal); }
+.what-goes p { margin: .5rem 0 0; }
+.what-goes ul, .gu-card ul { margin: .2rem 0 .3rem; padding-left: 1.1rem; }
+.guide { line-height: 1.6; }
+.gu-sec { margin: 0 0 2.2rem; }
+.gu-sec h3 { margin: 0 0 .3rem; font: 600 1.15rem var(--body); color: var(--brass-hi); }
+.gu-sec > p { margin: .3rem 0 .8rem; max-width: 70ch; }
+.gu-pick { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .4rem; }
+.gu-choice { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; font: 400 .95rem var(--body); color: var(--text); background: rgba(3,6,16,.5); border: 1px solid var(--line); border-radius: 4px; padding: .65rem .9rem; cursor: pointer; }
+.gu-choice:hover, .gu-choice:focus-visible { border-color: var(--teal); }
+.gu-choice b { color: var(--teal); white-space: nowrap; }
+.gu-page, .gu-steps { margin: 0 0 1rem; padding-left: 1.3rem; }
+.gu-page span { color: var(--muted); }
+.gu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 1rem; }
+.gu-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; padding: .9rem 1rem; font-size: .9rem; background: rgba(3,6,16,.35); }
+.gu-card h4 { margin: 0; font: 600 1rem var(--body); color: var(--brass-hi); }
+.gu-card h4 .g { margin-right: .5rem; color: var(--brass); }
+.gu-card h4 small { font-weight: 400; color: var(--muted); }
+.gu-card p { margin: .4rem 0 0; }
+.gu-card .btn-mini { margin-top: auto; align-self: flex-start; }
+.gu-card ul { margin-bottom: .9rem; }
+.gu-scroll { overflow-x: auto; }
+.gu-table { border-collapse: collapse; width: 100%; font-size: .9rem; min-width: 560px; }
+.gu-table th, .gu-table td { text-align: left; vertical-align: top; padding: .5rem .8rem .5rem 0; border-top: 1px solid var(--line); }
+.gu-table thead th { border-top: 0; color: var(--muted); font-weight: 400; }
+.gu-table tbody th { color: var(--brass-hi); font-weight: 600; white-space: nowrap; }
+.gu-table td:last-child { color: var(--muted); }
+
+/* five tabs need the room: below this width they get their own row, so none is cut off */
+@media (min-width: 701px) and (max-width: 1500px) {
+  .masthead { flex-wrap: wrap; row-gap: .3rem; }
+  .masthead .tabs { order: 3; width: 100%; margin-right: 0; }
+  .masthead .header-actions { flex: none; }
+}
+.linkish.small { font-size: .8rem; }
+.dl-head .linkish { white-space: nowrap; }
+@media (max-width: 920px) { #daily-view .bench { order: -1; } }

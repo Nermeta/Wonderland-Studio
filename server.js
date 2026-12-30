@@ -311,10 +311,21 @@ app.get('/api/schema', (req, res) => {
       id: c.id, label: c.label, singular: c.singular, glyph: c.glyph, about: c.about, dir: c.dir, datePrefix: !!c.datePrefix,
       dirExists: fs.existsSync(colDir(c)),
       defaults: configDefaults(c),
-      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, about: v.about, fields: v.fields, datePrefix: v.datePrefix !== false && !!c.datePrefix }]))
+      kinds: Object.fromEntries(Object.entries(c.kinds).map(([k, v]) => [k, { label: v.label, about: v.about, guide: v.guide, fields: v.fields, datePrefix: v.datePrefix !== false && !!c.datePrefix }]))
     }))
   });
 });
+
+/** Skills in the Garden: what a leaf or recipe takes from its skill, and what the Daily log lists. */
+function gardenSkills(logs = listDocs(byId('chronicles'))) {
+  const out = {};
+  for (const i of logs) {
+    if (i.error || i.kind !== 'skill') continue;
+    const d = readDoc(byId('chronicles'), i.slug).data;
+    out[i.slug] = { title: i.title, domain: String(d.domain || ''), status: String(d.status || ''), rhythm: Tags.asList(d.rhythm), audience: Tags.asList(d.audience), tags: Tags.asList(d.tags) };
+  }
+  return out;
+}
 
 app.get('/api/c/:coll', wrap(async (req, res) => {
   const c = colOr404(req);
@@ -334,20 +345,13 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
       suggestions[fd.key] = [...set].sort((a, b) => a.localeCompare(b));
     }
   }
-  const skillInfo = {}; // skills in the Garden, and what a study session or recipe takes from its skill
-  const parentKey = { chronicles: 'parent', explorations: 'skill' }[c.id];
-  if (parentKey) {
-    const garden = byId('chronicles'), logs = c === garden ? items : listDocs(garden);
-    for (const i of logs) {
-      if (i.error || i.kind !== 'skill') continue;
-      const d = readDoc(garden, i.slug).data;
-      skillInfo[i.slug] = { title: i.title, domain: String(d.domain || ''), audience: Tags.asList(d.audience), tags: Tags.asList(d.tags) };
-    }
-    const mine = items.filter(i => !i.error && (i.kind === 'session' || i.kind === 'recipe')).sort((x, y) => y.date.localeCompare(x.date));
-    const from = mine.map(i => readDoc(c, i.slug).data[parentKey]);
-    mine.forEach((i, n) => { if (skillInfo[from[n]]) Object.assign(i, { sub: skillInfo[from[n]].title, status: '' }); });
-    if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
-  }
+  const skillInfo = gardenSkills(c.id === 'chronicles' ? items : undefined);
+  const parentKey = c.id === 'chronicles' ? 'parent' : 'skill';
+  // leaves and recipes are listed under their skill
+  const mine = items.filter(i => !i.error && (i.kind === 'session' || i.kind === 'recipe')).sort((x, y) => y.date.localeCompare(x.date));
+  const from = mine.map(i => readDoc(c, i.slug).data[parentKey]);
+  mine.forEach((i, n) => { if (skillInfo[from[n]]) Object.assign(i, { sub: skillInfo[from[n]].title, status: '' }); });
+  if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
   const skills = Object.keys(skillInfo).sort();
   if (c.id === 'chronicles') suggestions.requires = skills;
   res.json({
@@ -469,6 +473,18 @@ app.delete('/api/c/:coll/:slug', wrap(async (req, res) => {
   if (!file) throw httpErr(404, 'Not found.');
   toTrash(file, c.dir);
   res.json({ ok: true });
+}));
+
+// ---------- daily log ----------
+const Daily = require('./lib/daily').make(REPO);
+const dayOr400 = req => { if (!Daily.dateOk(req.params.date)) throw httpErr(400, 'That is not a date.'); return req.params.date; };
+app.get('/api/daily', wrap(async (req, res) => { needRepo(); res.json({ days: Daily.list(), skills: gardenSkills() }); }));
+app.get('/api/daily/:date', wrap(async (req, res) => { needRepo(); res.json(Daily.read(dayOr400(req))); }));
+app.put('/api/daily/:date', wrap(async (req, res) => {
+  needRepo();
+  const date = dayOr400(req), b = req.body || {}, now = Daily.read(date);
+  if (!b.force && Math.abs((now.mtime || 0) - (Number(b.mtime) || 0)) > 1) throw httpErr(409, 'This day changed since you opened it.', { conflict: true });
+  res.json(Daily.write(date, b.skills));
 }));
 
 // ---------- site-wide values (title, URLs, chat worker) ----------
@@ -805,7 +821,8 @@ const Publish = require('./lib/publish').make({
   ignore: p => p.startsWith(TRASH + '/'),
   stash: p => toTrash(path.join(REPO, p), path.dirname(p)),
   describe: p => {
-    const e = entryAt(p);
+    const e = entryAt(p), day = Daily.dateOf(p);
+    if (day) return { title: `Daily log, ${new Date(day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`, where: 'Daily log' };
     if (!e) return { title: p === '_config.yml' ? 'Website settings' : p === CONVERSIONS ? 'Kitchen conversions' : p === 'assets/js/chat.js' ? 'AI chat address' : p, where: 'Site files' };
     let title = e.slug;
     try { title = String(readDoc(e.c, e.slug).data.title || e.slug); } catch { /* removed or unreadable */ }

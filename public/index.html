@@ -35,7 +35,7 @@
 
   <div id="banner" class="banner" hidden></div>
 
-  <main class="workroom">
+  <main class="workroom" id="edit-view">
     <!-- LEFT: the cabinet -->
     <aside class="cabinet">
       <div class="cabinet-head">
@@ -61,6 +61,7 @@
         </div>
 
         <div id="kindbar" class="kindbar" hidden></div>
+        <div id="what-goes"></div>
         <div id="warnings" class="notice warn" hidden></div>
 
         <div class="panes" id="pane-tabs" role="tablist">
@@ -119,6 +120,36 @@
       <div id="tv-filters" class="filters"></div>
       <div id="tv-notice" class="notice warn" hidden></div>
       <ul id="tv-list" class="tv-list"></ul>
+    </div>
+  </section>
+
+  <section id="daily-view" class="workroom" hidden>
+    <aside class="cabinet">
+      <div class="cabinet-head"><h2>Daily log</h2></div>
+      <p class="small muted cab-about">What you practiced, one form a day for every skill. It shows up under “Recent practice” on each skill’s page.</p>
+      <ul id="dl-days" class="item-list"></ul>
+    </aside>
+    <div class="bench">
+      <div class="bench-head dl-top">
+        <label class="field"><span>Day</span><input id="dl-date" type="date"></label>
+        <button id="dl-today" class="btn" type="button">Today</button>
+        <span id="dl-dirty" class="dirty" hidden>● unsaved</span>
+      </div>
+      <p class="small muted">Fill in what you did and skip the rest. Everything is optional.</p>
+      <div id="dl-skills"></div>
+      <select id="dl-more" class="dl-more" aria-label="Add another skill"></select>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="dl-save" class="btn">Save draft</button>
+        <button type="button" id="dl-ready" class="btn btn-primary" title="Save, and mark it finished so it can be published">Save as ready</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="guide-view" class="tags-view" hidden>
+    <div class="tv-panel guide">
+      <div class="tv-head"><h2>What goes where</h2></div>
+      <div id="gu-body"></div>
     </div>
   </section>
 
@@ -229,6 +260,8 @@
   <div id="toast" class="toast" hidden></div>
   <script src="amounts.js"></script>
   <script src="recipe.js"></script>
+  <script src="daily.js"></script>
+  <script src="guide.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
