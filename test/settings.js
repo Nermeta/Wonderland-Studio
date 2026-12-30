@@ -26,6 +26,11 @@ const srv = app.listen(0, '127.0.0.1', async () => {
     r = await call('PUT', '/api/settings', { anthropicApiKey: '' });
     assert.strictEqual(JSON.parse(r.t).apiKey.set, false); assert.ok(!('anthropicApiKey' in JSON.parse(fs.readFileSync(process.env.STUDIO_CONFIG, 'utf8'))), 'removing deletes it');
     assert.strictEqual((await call('POST', '/api/settings/test-key', {})).s, 400, 'no key to test');
+    const cf = path.join(dir, '_data', 'conversions.json');
+    r = await call('PUT', '/api/conversions', {}); assert.strictEqual(r.s, 200); assert.ok(!fs.existsSync(cf), 'nothing to save makes no file');
+    r = await call('PUT', '/api/conversions', { weights: { Flour: '1 cup = 120 g' }, units: { stick: '8 tbsp' } }); assert.strictEqual(r.s, 200, r.t);
+    assert.deepStrictEqual(JSON.parse((await call('GET', '/api/conversions')).t), { weights: { Flour: '1 cup = 120 g' }, units: { stick: '8 tbsp' } }); assert.ok(fs.existsSync(cf));
+    assert.strictEqual((await call('PUT', '/api/conversions', { units: { cup: '9 tbsp' } })).s, 400); assert.ok(fs.readFileSync(cf, 'utf8').includes('120 g'), 'a refused save changes nothing');
     console.log('settings tests passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   srv.close(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(process.exitCode || 0);

@@ -5,27 +5,27 @@
 
   const state = {
     schema: null, cur: null,
-    items: [], meta: { suggestions: {}, skills: [], badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
+    items: [], meta: { suggestions: {}, skills: [], skillInfo: {}, journeys: [], badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
     slug: null, kind: null, values: {}, body: '', other: {}, warnings: [], mtime: null, file: '',
     newSlug: '', slugTouched: false,
     savedKey: '', pendingFile: null, pendingUrl: null,
     filter: 'all', search: '', pane: 'edit', git: null,
-    view: 'edit', vocab: null, claude: false, tv: { field: 'tags', filter: 'all', search: '' }
+    view: 'edit', publish: null, vocab: null, claude: false, tv: { field: 'tags', filter: 'all', search: '' }
   };
 
   // ---------- utils ----------
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }; // where you are, not UTC
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const slugify = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const base = p => String(p || '').split('/').pop();
   const mediaUrl = p => (p ? String(p).replace(/^\/assets\/images\//, '/media/') : '');
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   /** Show a cover: the local cached file if there is one, else Open Library (what the site build fetches). */
-  function paintCover(node, isbn, file, emptyText) {
+  function paintCover(node, isbn, file, emptyText, title, author) {
     const clean = String(isbn || '').replace(/[^0-9Xx]/g, '');
     node.style.backgroundImage = ''; node.textContent = emptyText;
     const url = file ? `/media/covers/${encodeURIComponent(file)}`
-      : clean && !(state.settings && state.settings.onlineCovers === false) ? `https://covers.openlibrary.org/b/isbn/${clean}-M.jpg?default=false` : '';
+      : clean && !(state.settings && state.settings.onlineCovers === false) ? `/api/cover/${clean}?${new URLSearchParams({ title: title || '', author: author || '' })}` : '';
     if (!url) return;
     const probe = new Image();
     probe.onload = () => { if (probe.naturalWidth > 1 && node.isConnected) { node.style.backgroundImage = `url("${url}")`; node.textContent = ''; } };
@@ -35,7 +35,12 @@
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, opts);
+    const online = state.settings && state.settings.info.hosted;
+    const expired = 'Your Google sign-in has probably expired, or you are offline. Keep this tab open, open the Studio in a new tab to sign in, then try again here.';
+    let res;
+    try { res = await fetch(url, { ...opts, headers: { ...opts.headers, 'X-Requested-With': 'XMLHttpRequest' } }); } // makes Google sign-in answer 401, not a redirect
+    catch (e) { throw online ? new Error(expired) : e; }
+    if (online && res.status === 401) throw new Error(expired);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { data, status: res.status });
     return data;
@@ -50,22 +55,35 @@
 
   const col = () => state.schema.collections.find(c => c.id === state.cur);
   const kindDef = () => col().kinds[state.kind];
-  const visibleFields = () => kindDef().fields.filter(f => !f.hidden);
+  const visibleFields = () => kindDef().fields.filter(f => !f.hidden && (f.from !== 'journeys' || state.meta.journeys.length || state.values[f.key])); // no journeys yet: nothing to choose
   const snapshot = () => JSON.stringify([state.values, state.body, state.newSlug]);
-  const isDirty = () => !!state.pendingFile || snapshot() !== state.savedKey;
+  const isDirty = () => (state.view === 'daily' ? daily.dirty() : !!state.pendingFile || snapshot() !== state.savedKey);
   const isEmblemBadge = () => state.cur === 'emblems' && state.kind === 'badge';
   const imgSrc = () => state.pendingUrl || mediaUrl(state.values.badge_image);
+  const VIEWS = { edit: '#edit-view', daily: '#daily-view', journal: '#journal-view', tags: '#tags-view', guide: '#guide-view', settings: '#settings-view' };
+  /** Switch screens. False if you chose to stay with unsaved work. */
+  function show(view) {
+    if (['edit', 'daily'].includes(state.view) && state.view !== view && !guard()) return false;
+    state.view = view;
+    for (const [v, id] of Object.entries(VIEWS)) $(id).hidden = v !== view;
+    if (view !== 'edit') { history.replaceState(null, '', '#' + view); renderTabs(); }
+    return true;
+  }
   const guard = () => !isDirty() || confirm('You have unsaved changes. Discard them?');
 
   // ---------- values ----------
+  const seasonOf = date => ['winter', 'spring', 'summer', 'autumn'][Math.floor((+date.slice(5, 7) % 12) / 3)]; // north of the equator; it's only a starting pick
   function blankValues(kindName) {
     const v = {};
     for (const f of col().kinds[kindName].fields) {
       if (f.hidden) continue;
       if (f.type === 'list') v[f.key] = [];
       else if (f.type === 'bool') v[f.key] = f.default != null ? f.default : false;
+      else if (f.key === 'season') v[f.key] = seasonOf(today());
+      else if (f.key === 'year') v[f.key] = today().slice(0, 4);
       else if (f.type === 'select') v[f.key] = f.options.includes('in-progress') ? 'in-progress' : f.options[0];
       else if (f.key === 'date' && state.cur !== 'emblems') v[f.key] = today();
+      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the subject you used last
       else v[f.key] = f.default != null ? String(f.default) : '';
     }
     return v;
@@ -74,7 +92,8 @@
   function fromServer(kindName, raw) {
     const v = blankValues(kindName);
     for (const f of col().kinds[kindName].fields) {
-      if (f.hidden || !(f.key in raw)) continue;
+      if (f.hidden) continue;
+      if (!(f.key in raw)) { if ((f.type === 'ref' || f.type === 'select') && !f.required) v[f.key] = ''; continue; } // the starting pick is for new entries: saving an old one must not add it
       const x = raw[f.key];
       if (f.type === 'list') v[f.key] = (Array.isArray(x) ? x : x == null ? [] : [x]).map(String);
       else if (f.type === 'bool') v[f.key] = !!x;
@@ -94,40 +113,37 @@
     head.type = 'button'; head.setAttribute('aria-haspopup', 'true'); head.setAttribute('aria-expanded', 'false');
     const menu = el('ul', 'menu'); menu.hidden = true; menu.setAttribute('role', 'menu');
     for (const c of cols) {
-      const li = el('li', c.id === state.cur && state.view === 'edit' ? 'on' : '', `<span class="g">${esc(c.glyph || '')}</span>${esc(c.label)}`);
+      const li = el('li', c.id === state.cur && state.view === 'edit' ? 'on' : '', `<span class="g">${esc(c.glyph || '')}</span><span>${esc(c.label)}<small>${esc(c.about)}</small></span>`);
       li.setAttribute('role', 'menuitem'); li.tabIndex = 0;
       const go = () => { menu.hidden = true; head.setAttribute('aria-expanded', 'false'); selectCollection(c.id); };
       li.addEventListener('click', go);
       li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
       menu.appendChild(li);
     }
-    head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 220)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
+    head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
     wrap.append(head, menu);
     nav.appendChild(wrap);
-    const tb = el('button', 'tab' + (state.view === 'tags' ? ' active' : ''), 'Tags');
-    tb.type = 'button';
-    tb.addEventListener('click', openTags);
-    nav.appendChild(tb);
-    const sb = el('button', 'tab' + (state.view === 'settings' ? ' active' : ''), 'Settings');
-    sb.type = 'button';
-    sb.addEventListener('click', openSettings);
-    nav.appendChild(sb);
+    for (const [view, name, go] of [['daily', 'Daily log', () => openDaily()], ['journal', 'Journal', () => openJournal()], ['tags', 'Tags', openTags], ['guide', 'Guide', openGuide], ['settings', 'Settings', openSettings]]) {
+      const b = el('button', 'tab' + (state.view === view ? ' active' : ''), name); b.type = 'button';
+      b.addEventListener('click', go); nav.appendChild(b);
+    }
   }
   document.addEventListener('click', () => { document.querySelectorAll('.tab-menu .menu').forEach(m => { m.hidden = true; }); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.tab-menu .menu').forEach(m => { m.hidden = true; }); });
 
-  async function selectCollection(id) {
-    if ((id !== state.cur || state.view !== 'edit') && !guard()) return;
-    state.view = 'edit'; $('.workroom').hidden = false; $('#tags-view').hidden = true; $('#settings-view').hidden = true;
+  /** Opens a new entry, of this kind if given. False if you chose to stay with unsaved work. */
+  async function selectCollection(id, kindName) {
+    if (state.view === 'edit' ? !guard() : !show('edit')) return false;
     state.cur = id;
     store.set('ws.cur', id);
     history.replaceState(null, '', '#' + id);
     state.filter = 'all'; state.search = ''; $('#search').value = '';
     renderTabs();
-    $('#cab-title').textContent = col().label;
+    $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
     $('#btn-new').textContent = `+ New ${col().singular}`;
     await loadList();
-    openNew();
+    openNew(kindName);
+    return true;
   }
 
   async function loadVocab() {
@@ -139,7 +155,7 @@
     await loadVocab();
     const d = await api('/api/c/' + state.cur);
     state.items = d.items;
-    state.meta = { suggestions: d.suggestions, skills: d.skills, badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
+    state.meta = { suggestions: d.suggestions, skills: d.skills, skillInfo: d.skillInfo || {}, journeys: d.journeys || [], badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
     renderList();
   }
 
@@ -193,7 +209,7 @@
       if (state.cur === 'library') {
         const cv = el('div', 'cover-thumb', '❦');
         const file = state.meta.covers.find(c => c.replace(/\.\w+$/, '') === it.isbn);
-        paintCover(cv, it.isbn, file, '❦');
+        paintCover(cv, it.isbn, file, '❦', it.title, it.sub);
         li.appendChild(cv);
       }
       const txt = el('div');
@@ -202,6 +218,8 @@
       if (it.difficulty) pills.push(`<span class="pill">${esc(it.difficulty)}</span>`);
       if (it.public === false) pills.push('<span class="pill warn" title="Excluded from context.json">hidden</span>');
       if (it.warnings) pills.push('<span class="pill warn" title="Front matter needs attention">⚠</span>');
+      const pub = state.publish && state.publish.items.find(p => p.coll === state.cur && p.slug === it.slug);
+      if (pub) pills.unshift(`<span class="pill pub-${pub.state}">${pub.state}</span>`);
       txt.innerHTML = `<div class="t">${esc(it.title)}</div><div class="m">${pills.join('')}${it.sub ? `<span>${esc(it.sub)}</span>` : ''}${it.date ? `<span>${esc(it.date)}</span>` : ''}</div>`;
       li.appendChild(txt);
       li.addEventListener('click', () => openItem(it.slug));
@@ -224,7 +242,11 @@
   }
 
   function openNew(kindName) {
-    const kind = kindName || Object.keys(col().kinds)[0];
+    // most new Garden entries are leaves, but a leaf needs a subject to belong to
+    const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
+    // Explorations carries on with what you wrote last, and starts with a recipe
+    const newest = [...state.items].filter(i => !i.error).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    const kind = kindName || (state.cur === 'explorations' ? (newest ? newest.kind : 'recipe') : usual);
     setDoc({ slug: null, kind, values: blankValues(kind), body: '' });
     autoSlug();
   }
@@ -242,7 +264,7 @@
     if (state.slug || state.slugTouched) return;
     const c = col();
     const t = slugify(state.values.title || '');
-    state.newSlug = t ? (c.datePrefix ? `${state.values.date || today()}-${t}` : t) : '';
+    state.newSlug = t ? (c.kinds[state.kind].datePrefix ? `${state.values.date || today()}-${t}` : t) : '';
     const inp = $('#f-slug');
     if (inp) inp.value = state.newSlug;
   }
@@ -325,6 +347,7 @@
     if (f.type === 'combo' && optionsFor(f).length) attachDropdown(w, input, f, { clear: false, pick: v => { input.value = v; state.values[f.key] = v; afterChange(f.key); } });
     if (f.key === 'cert_url' && state.cur === 'emblems') w.appendChild(buildCredentialFinder(input));
     if (f.key === 'isbn' && state.cur === 'library') w.appendChild(buildIsbnLookup(w, input));
+    if (f.key === 'pages' && state.cur === 'library') w.appendChild(buildPagesLookup());
     return addHint(w, f);
   }
 
@@ -373,7 +396,38 @@
     return box;
   }
 
+  /** Fill in the page count if it is still empty. Returns what was found, or null. */
+  async function fetchPages(fallback) {
+    const entry = state.values, empty = () => !String(entry.pages ?? '').trim();
+    if (!empty()) return null;
+    const { isbn = '', title = '', author = '' } = entry;
+    let r = null;
+    try { r = await api('/api/pages?' + new URLSearchParams({ isbn: isbn || '', title: title || '', author: author || '' })); } catch (e) { if (!fallback) throw e; }
+    const pages = (r && r.pages) || fallback;
+    if (!pages || state.values !== entry || (entry.isbn || '') !== (isbn || '') || !empty()) return null; // moved on, or typed one meanwhile
+    entry.pages = pages;
+    const inp = document.querySelector('[data-key="pages"] input'); if (inp) inp.value = pages;
+    afterChange('pages');
+    return { pages, reason: (r && r.pages && r.reason) || 'typical of its editions. Check your copy' };
+  }
+
+  function buildPagesLookup() {
+    const box = el('div', 'suggest'), btn = el('button', 'btn-mini', 'Find page count'); btn.type = 'button';
+    btn.title = 'Looks it up on Open Library by ISBN, then by title and author.';
+    btn.addEventListener('click', async () => {
+      if (String(state.values.pages ?? '').trim()) return toast('Clear the page count first to look it up again.');
+      if (!state.values.isbn && !state.values.title) return toast('Enter a title or ISBN first.', true);
+      btn.disabled = true; btn.textContent = 'Searching…';
+      try { const r = await fetchPages(); toast(r ? `${r.pages} pages: ${r.reason}.` : 'Open Library has no page count for this book. Type it from your copy.', !r); }
+      catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = 'Find page count'; }
+    });
+    box.appendChild(btn);
+    return box;
+  }
+
   function buildIsbnLookup(w, input) {
+    input.addEventListener('change', () => { if (/^(\d{9}[\dX]|\d{13})$/i.test(input.value.replace(/[\s-]/g, ''))) fetchPages().catch(() => {}); });
     const box = el('div', 'suggest');
     const bar = el('div', 'suggest-bar');
     const btn = el('button', 'btn-mini', 'Look up ISBN'); btn.type = 'button';
@@ -399,7 +453,7 @@
           b.type = 'button';
           b.addEventListener('click', () => {
             state.values.isbn = m.isbn; input.value = m.isbn; afterChange('isbn');
-            fill('author', m.author); fill('pages', m.pages); fill('topic', m.topic);
+            fill('author', m.author); fetchPages(m.pages); fill('topic', m.topic);
             const gw = document.querySelector('[data-key="genre"]');
             if (gw && gw._add && !(state.values.genre || []).length) m.genre.forEach(g => gw._add(g));
             list.innerHTML = ''; toast('ISBN set. Empty author, pages, genre and topic were filled in too.');
@@ -457,13 +511,21 @@
   function buildRef(f) {
     const w = wrapField(f);
     const sel = el('select');
-    const slugs = state.meta.skills.filter(s => s !== state.slug);
+    const trips = f.from === 'journeys' && Object.fromEntries(state.meta.journeys.map(j => [j.slug, j.title]));
+    const slugs = trips ? Object.keys(trips) : state.meta.skills.filter(s => s !== state.slug);
+    const nameOf = o => (trips ? trips[o] : (state.meta.skillInfo[o] || {}).title) || o;
     const cur = state.values[f.key];
     const opts = ['', ...slugs, ...(cur && !slugs.includes(cur) ? [cur] : [])];
-    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc(o) : '— choose a skill —'}</option>`).join('');
+    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc(nameOf(o)) : trips ? '— none —' : '— choose a subject —'}</option>`).join('');
     sel.value = cur || '';
-    sel.addEventListener('change', () => { state.values[f.key] = sel.value; afterChange(f.key); });
-    w.appendChild(sel);
+    const gets = el('small', 'hint');
+    const showGets = () => {
+      const s = f.inherits && state.meta.skillInfo[sel.value];
+      const all = s ? [s.domain, ...s.audience.map(a => a + ' audience'), ...s.tags].filter(Boolean) : [];
+      gets.textContent = all.length ? 'From this subject: ' + all.join(', ') : '';
+    };
+    sel.addEventListener('change', () => { state.values[f.key] = sel.value; showGets(); afterChange(f.key); });
+    w.append(sel, gets); showGets();
     return addHint(w, f);
   }
 
@@ -538,7 +600,9 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = mode === 'claude' ? 'Asking Claude…' : 'Thinking…';
     try {
-      const r = await api('/api/tags/suggest', json('POST', { mode, field, values: state.values, body: state.body }));
+      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its subject's tags
+      const values = given.length ? { ...state.values, tags: [...(state.values.tags || []), ...given] } : state.values;
+      const r = await api('/api/tags/suggest', json('POST', { mode, field, values, body: state.body }));
       listEl.innerHTML = '';
       if (!r.suggestions.length) { listEl.appendChild(el('span', 'hint', (field === 'skills' ? 'None of your existing skills match. Add skills by hand' + (state.claude ? ' or use Find with Claude above.' : '.') : 'No confident matches. Add tags by hand' + (state.claude && mode === 'local' ? ' or try Ask Claude.' : '.')))); return; }
       if (mode === 'claude') listEl.appendChild(el('span', 'sugg-note', 'Suggested by Claude. Dashed tags are new to your vocabulary.'));
@@ -653,6 +717,7 @@
           seg.appendChild(b);
         }
         kb.appendChild(seg);
+        if (kindDef().about) kb.appendChild(el('p', 'kind-about small muted', esc(kindDef().about)));
       }
       const fl = el('label', 'field filename');
       fl.innerHTML = '<span>Filename</span>';
@@ -661,6 +726,8 @@
       fl.append(slug, el('code', 'small muted', '.md'));
       kb.appendChild(fl);
     }
+
+    $('#what-goes').replaceChildren(...(isNew && k.guide ? [guide.tip(k.guide)] : []));
 
     const warn = $('#warnings');
     warn.hidden = !state.warnings.length;
@@ -680,6 +747,12 @@
       if (f.custom) continue;
       grid.appendChild(buildField(f));
     }
+    if (state.kind === 'recipe') { // the title and the chart come first; the rest already has sensible values
+      const more = el('details', 'more-fields field wide'), inner = el('div', 'fields-grid'), skill = state.meta.skillInfo[state.values.skill];
+      more.innerHTML = `<summary>Details <small>${esc([state.values.topic, skill && skill.title, state.values.date].filter(Boolean).join(' · '))}</small></summary>`;
+      grid.querySelectorAll('.field:not([data-key="title"]):not([data-key="summary"]):not([data-key="difficulty"])').forEach(f => inner.appendChild(f));
+      more.appendChild(inner); grid.appendChild(more);
+    }
     lay.prepend(grid);
     if (isEmblemBadge()) { lay.appendChild(buildArt()); lay.appendChild(buildDisplayCase()); }
 
@@ -691,6 +764,7 @@
     $('#body-wrap').hidden = !hasBody;
     $('#body-label').innerHTML = isEmblemBadge() ? 'Notes <em>(optional — certifications have no page of their own)</em>' : 'Body <em>(Markdown)</em>';
     $('#f-body').value = state.body;
+    renderRecipe(false);
 
     // front matter this editor doesn't manage
     const keys = Object.keys(state.other);
@@ -707,16 +781,58 @@
     const d = c.defaults || {};
     $('#layout-note').textContent = state.cur === 'emblems'
       ? 'no page · shown on the Emblems display case'
-      : [d.layout ? `layout: ${d.layout}` : '', `public by default: ${d.public != null ? d.public : true}`].filter(Boolean).join(' · ');
+      : [d.layout ? `layout: ${state.kind === 'recipe' ? 'recipe' : d.layout}` : '', `public by default: ${d.public != null ? d.public : true}`].filter(Boolean).join(' · ');
     setPane('edit');
     refreshChrome();
+  }
+
+  // ---------- recipes ----------
+  /** A recipe is edited in a form; its text is still there for anyone who wants it. */
+  function renderRecipe(asText) {
+    const on = state.kind === 'recipe', form = $('#recipe-form');
+    $('#recipe-wrap').hidden = !on;
+    form.replaceChildren();
+    if (!on) return;
+    form.hidden = asText; $('#body-wrap').hidden = !asText;
+    $('#recipe-note').textContent = asText ? 'This is what the form writes.' : '';
+    $('#recipe-raw').textContent = asText ? 'Back to the form' : 'Edit as text';
+    $('#recipe-raw').onclick = () => renderRecipe(!asText);
+    $('#f-body').value = state.body;
+    if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); }, weightHelp(), foldsOf(state.slug));
+  }
+  /** What is folded up in a recipe, remembered on this device. */
+  function foldsOf(slug) {
+    const key = 'ws.folds.' + (slug || 'new'), set = new Set(); try { for (const k of JSON.parse(store.get(key) || '[]')) set.add(k); } catch { /* start with everything open */ }
+    const keep = () => store.set(key, JSON.stringify([...set])); if (!slug) set.clear();
+    return { has: k => set.has(k), add: k => { set.add(k); keep(); }, delete: k => { set.delete(k); keep(); } };
+  }
+  /** Lets the recipe form look up weights, and keep the ones you accept in Settings → Kitchen conversions. */
+  const weightHelp = () => state.conversions && {
+    find: async name => (await api('/api/weights?q=' + encodeURIComponent(name))).results,
+    ask: state.claude && (async name => (await api('/api/weights/ask', json('POST', { name }))).result),
+    keep: async (name, grams) => {
+      const had = await api('/api/conversions'); // it may have changed in another tab
+      state.conversions = await api('/api/conversions', json('PUT', { ...had, weights: { ...had.weights, [name]: `1 cup = ${grams} g` } }));
+      Amounts.custom(state.conversions); recipeParts = null; toast(`Saved: 1 cup of ${name} = ${grams} g. Every recipe can use it.`); refreshGit();
+    },
+    fail: e => toast(e.message, true)
+  };
+  const LEVEL = { novice: '♦', apprentice: '♣', journeyman: '♠', expert: '♥' };
+  let recipeParts;
+  async function recipePreview(v) {
+    if (!recipeParts || !recipeParts.js) recipeParts = await api('/api/recipe-parts');
+    if (!recipeParts.js) return null; // a website without recipe pages
+    const { html } = await api('/api/render', json('POST', { markdown: state.body })), skill = state.meta.skillInfo[v.skill];
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Raleway:wght@300;400;600&display=swap" rel="stylesheet"><style>${recipeParts.css}:root{--nav-height:0px}</style></head><body><main class="rc">
+      <header class="rc-head"><h1>${esc(v.title || 'Untitled')}</h1>${v.summary ? `<p class="rc-sum">${esc(v.summary)}</p>` : ''}${LEVEL[v.difficulty] ? `<p class="rc-level rc-level-${v.difficulty}">${LEVEL[v.difficulty]} ${v.difficulty[0].toUpperCase()}${v.difficulty.slice(1)}</p>` : ''}${skill ? `<p class="rc-skill">Part of ${esc(skill.title)} in the Garden</p>` : ''}</header>
+      <article class="rc-body" id="rcBody" data-title="${esc(v.title || 'Untitled')}">${html}</article><div class="rc-print" id="rcPrint"></div></main><script>${recipeParts.js.replace(/<\/script/gi, '<\\/script')}<\/script></body></html>`;
   }
 
   function switchKind(name) {
     const old = state.values;
     state.kind = name;
     state.values = blankValues(name);
-    for (const key of Object.keys(state.values)) if (key in old && typeof old[key] === typeof state.values[key]) state.values[key] = old[key];
+    for (const key of Object.keys(state.values)) if (key in old && old[key] !== '' && !(key === 'skill' && old[key] === (state.meta.suggestions.skill || [])[0]) && typeof old[key] === typeof state.values[key]) state.values[key] = old[key]; // an empty field keeps the new kind's default
     renderEditor();
   }
 
@@ -729,7 +845,7 @@
       const isbn = String(state.values.isbn || '').replace(/[^0-9Xx]/g, '');
       const file = state.meta.covers.find(c => c.replace(/\.\w+$/, '') === isbn);
       const big = $('#cover-big');
-      if (big) paintCover(big, isbn, file, 'no cover yet');
+      if (big) paintCover(big, isbn, file, 'no cover yet', state.values.title, state.values.author);
       const hint = $('#cover-hint');
       if (hint) hint.textContent = file ? `assets/images/covers/${file}` : (isbn ? `Preview from Open Library. The site build caches it for ${isbn}.` : 'Add an ISBN and the cover is fetched on the next build.');
     }
@@ -741,13 +857,14 @@
     document.querySelectorAll('.pane-tab').forEach(b => b.classList.toggle('on', b.dataset.pane === p));
     $('#pane-edit').hidden = p !== 'edit';
     $('#pane-preview').hidden = p !== 'preview';
-    if (p === 'preview') refreshPreview();
+    if (p === 'preview') { recipeParts = null; refreshPreview(); } // the website may have changed since
   }
 
   let pvTimer;
   const schedulePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refreshPreview, 350); };
 
   function previewDoc(v, html) {
+    const notebook = state.cur === 'field-notes' && (v.platform || (state.meta.skillInfo[v.skill] || {}).domain);
     const rating = Math.max(0, Math.min(5, parseInt(v.rating, 10) || 0));
     const dt = v.date && /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? new Date(v.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
     const tags = a => (a || []).map(t => `<span class="t">${esc(t)}</span>`).join('');
@@ -758,7 +875,7 @@
       rating && `<span class="stars">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>`,
       v.estimated_read && `<span>${esc(v.estimated_read)} min read</span>`,
       v.pages && `<span>${esc(v.pages)} pages</span>`,
-      v.platform && `<span>${esc(v.platform)}</span>`,
+      notebook && `<span>${esc(notebook)}</span>`,
       v.outcome && `<span class="d">${esc(v.outcome)}</span>`
     ].filter(Boolean).join('');
     const stack = v.tech_stack || v.tools || v.genre;
@@ -788,14 +905,21 @@
 
   async function refreshPreview() {
     let html = '';
+    const frame = $('#preview-frame'), recipe = state.kind === 'recipe';
+    frame.setAttribute('sandbox', recipe ? 'allow-scripts allow-modals' : ''); // a recipe draws itself; it still cannot reach the Studio
+    let why = '';
+    if (recipe) {
+      const page = await recipePreview(state.values).catch(e => { why = e.message; return null; }); if (page) { frame.srcdoc = page; return; }
+      why = `The chart can’t be drawn right now, so these are the recipe’s notes. ${why || 'The website’s recipe files are missing here. Open Publish once, then try again.'}`;
+    }
     try { html = (await api('/api/render', json('POST', { markdown: state.body }))).html; }
     catch (e) { html = `<p>${/failed to fetch/i.test(e.message) ? 'The Studio has stopped, so the preview cannot be drawn. Start it again from your desktop icon.' : esc(e.message)}</p>`; }
-    $('#preview-frame').srcdoc = previewDoc(state.values, html);
+    frame.srcdoc = previewDoc(state.values, (why ? `<p><strong>${esc(why)}</strong></p>` : '') + html);
   }
 
   // ---------- save / revert / delete ----------
   let saving = false;
-  async function save(force) {
+  async function save(force, ready) {
     if (saving) return; // a second click or Ctrl+S while saving must not create a second copy
     const missing = visibleFields().filter(f => f.required && (f.type === 'list' ? !state.values[f.key].length : !String(state.values[f.key] ?? '').trim()));
     document.querySelectorAll('.field.bad').forEach(x => x.classList.remove('bad'));
@@ -805,7 +929,7 @@
       const focusEl = w && w.querySelector('input,select,textarea,button'); if (focusEl) focusEl.focus();
       return toast(`${missing.map(f => f.label).join(', ')} ${missing.length > 1 ? 'are' : 'is'} required.`, true);
     }
-    const btn = $('#btn-save'); btn.disabled = true; saving = true;
+    const btn = $('#btn-save'); btn.disabled = $('#btn-ready').disabled = true; saving = true;
     try {
       if (state.pendingFile) {
         const fd = new FormData(); fd.append('badge', state.pendingFile);
@@ -821,21 +945,133 @@
         r = await api(`/api/c/${state.cur}`, json('POST', { kind: state.kind, values: state.values, body: state.body, slug: state.newSlug || undefined }));
       }
       const wasNew = !state.slug;
+      let marked = null;
       await loadList();
       const d = await api(`/api/c/${state.cur}/${encodeURIComponent(r.slug)}`);
       setDoc({ slug: r.slug, kind: d.kind, values: fromServer(d.kind, d.values), body: d.body, other: d.other, warnings: d.warnings, mtime: d.mtime, file: d.file });
+      if (state.publish) {
+        marked = await api('/api/publish/ready', json('POST', { paths: [d.file], ready: !!ready }));
+        await refreshPublish(marked);
+      }
+      const isReady = marked && marked.items.some(i => i.path === d.file && i.state === 'ready');
       const spelled = (r.normalized || []).map(n => `${n.from} → ${n.to}`);
-      toast((r.unchanged ? 'No changes to save.' : wasNew ? `Created ${d.file}` : `Saved ${d.file} — changed: ${r.changed.join(', ')}`) + (spelled.length ? ` · spelling matched: ${spelled.join(', ')}` : ''));
+      toast((ready && isReady ? 'Saved and ready to publish.' : ready ? 'Saved. It already matches the live site.' : r.unchanged ? 'No changes to save.' : wasNew ? `Created ${d.file}` : `Saved ${d.file} — changed: ${r.changed.join(', ')}`) + (spelled.length ? ` · spelling matched: ${spelled.join(', ')}` : ''));
       await refreshGit();
     } catch (e) {
       if (e.status === 409 && e.data && e.data.conflict) {
-        if (confirm('This file changed on disk since you opened it (another editor or a git checkout?).\n\nOverwrite it with what you have here?')) { btn.disabled = false; saving = false; return save(true); }
+        if (confirm('A newer version of this page came in after you opened it, from your website or another window.\n\nOK replaces it with what you have here. Cancel keeps both for now: copy anything you need, then open the page again to see the newer one.')) { saving = false; return save(true, ready); }
       } else toast(e.message, true);
-    } finally { btn.disabled = false; saving = false; }
+    } finally { btn.disabled = $('#btn-ready').disabled = false; saving = false; }
   }
+  $('#btn-ready').addEventListener('click', () => save(false, true));
+
+  // ---------- publishing: drafts → ready → live ----------
+  async function refreshPublish(data) {
+    try { state.publish = data || await api('/api/publish'); } catch { state.publish = null; }
+    const p = state.publish; // null: the site folder is not connected to GitHub
+    $('#pub-chip').hidden = $('#btn-ready').hidden = !p;
+    if (p) {
+      const n = p.items.filter(i => i.state === 'ready' && !i.with).length;
+      $('#pub-count').textContent = [n ? `${n} ready` : '', p.pending.length ? `${p.pending.length} waiting` : ''].filter(Boolean).join(' · ');
+    }
+    renderList();
+    if (state.view === 'daily') daily.drawDays();
+    if ($('#pub-dialog').open) renderPublish();
+  }
+
+  /** Bring in what changed on the website, then show it if the page you have open is one of them. Never while you have unsaved work. */
+  let lookedAt = 0, told = '', looking = false;
+  async function catchUp() {
+    if (!(state.settings && state.settings.info.hosted) || looking || isDirty() || Date.now() - lookedAt < 60e3) return;
+    looking = true; lookedAt = Date.now();
+    try {
+      if (!(await api('/api/newer')).behind || isDirty()) return;
+      const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); await loadList(); await reopen();
+      if (r.note && r.note !== told) toast('A page was changed both here and on your website. Open Publish to choose which to keep.', true); told = r.note || '';
+    } catch { /* offline: the next look will do */ } finally { looking = false; }
+  }
+  async function reopen() {
+    if (state.view === 'daily') return daily.changedOutside();
+    const slug = state.slug, coll = state.cur; if (!slug || isDirty()) return;
+    const d = await api(`/api/c/${coll}/${encodeURIComponent(slug)}`).catch(() => null);
+    if (!d || d.mtime === state.mtime || state.slug !== slug || state.cur !== coll || isDirty()) return;
+    setDoc({ slug, kind: d.kind, values: fromServer(d.kind, d.values), body: d.body, other: d.other, warnings: d.warnings, mtime: d.mtime, file: d.file });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
+
+  const pubTitle = list => (list.length === 1 ? `${{ new: 'Add', updated: 'Update', removed: 'Remove' }[list[0].change]} ${list[0].title}`.slice(0, 100) : `Publish ${list.length} pages`);
+  async function pubAction(btn, path, body, done) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
+    try {
+      const r = await api('/api/publish' + path, json('POST', body));
+      await refreshPublish(r); showPubNote(r.warning || r.note); if (r.live === false) toast('Not live yet. See the note above.', true); else if (done) toast(done);
+      await loadList(); refreshGit();
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
+  }
+  let away = []; // trips your journal has you still on
+  function showPubNote(text) { const n = $('#pub-note'); n.hidden = !text; n.textContent = text || ''; }
+
+  function renderPublish() {
+    const p = state.publish, root = $('#pub-body'); root.innerHTML = '';
+    if (!p) { root.appendChild(el('p', 'hint', 'This site folder is not connected to GitHub.')); return; }
+    const button = (text, cls, fn) => { const b = el('button', cls, esc(text)); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
+    const section = (title, note) => { const s = el('section', 'pub-sec'); s.appendChild(el('h4', null, esc(title))); if (note) s.appendChild(el('p', 'small muted', esc(note))); root.appendChild(s); return s; };
+    const line = (i, ...controls) => {
+      const li = el('li'), t = el('div', 'grow', `<div class="t">${esc(i.title)}</div><div class="m">${esc(i.change)} · ${esc(i.where)}${i.stale ? ' · <b>also changed on your website</b>' : ''}</div>`);
+      if (i.stale && !i.waiting) controls = [ // two versions: one has to win before anything can move
+        button('Use the website’s', 'btn-mini', b => { if (state.slug && isDirty() && !confirm('You have unsaved changes in the editor. Go on?')) return; if (confirm(`Use the website’s version of “${i.title}”?\n\nYour unpublished changes to it here will be put in the Studio’s trash.`)) pubAction(b, '/choose', { path: i.path, keep: 'website' }, 'Now the same as your website.').then(reopen); }),
+        button('Keep mine', 'btn-mini', b => { if (confirm(`Keep your version of “${i.title}”?\n\nWhen you publish it, it replaces the one on your website, including changes made there.`)) pubAction(b, '/choose', { path: i.path, keep: 'mine' }, 'Kept yours. Publish it when you are ready.'); })];
+      li.append(t, ...controls); return li;
+    };
+    const own = p.items.filter(i => !i.with);
+
+    for (const job of p.pending) {
+      const s = section('Not live yet', 'These are on GitHub but not on your website.');
+      const box = el('div', 'pub-job', `<div class="t">${esc(job.title)}</div>`);
+      const row = el('div', 'share-row');
+      if (job.number) row.appendChild(button('Try again', 'btn btn-primary', b => { if (confirm(`Publish “${job.title}” to your website?`)) pubAction(b, '/live', { branch: job.branch }, 'Done. The website updates in a few minutes.'); }));
+      const a = el('a', 'btn', job.number ? `Review #${job.number} ↗` : 'Finish on GitHub ↗'); a.href = job.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      row.append(a, button('Take back', 'btn', b => pubAction(b, '/take-back', { branch: job.branch }, 'Taken back. Nothing went live.')));
+      box.appendChild(row); s.appendChild(box);
+    }
+
+    const ready = own.filter(i => i.state === 'ready');
+    const r = section('Ready', ready.length ? '' : 'Nothing yet. Press “Save as ready” on a page when it is finished.');
+    if (ready.length) {
+      const ul = el('ul', 'pub-list');
+      ready.forEach(i => ul.appendChild(line(i, button('Back to draft', 'btn-mini', b => pubAction(b, '/ready', { paths: [i.path], ready: false })))));
+      const title = el('input'); title.type = 'text'; title.maxLength = 100; title.value = pubTitle(ready);
+      const f = el('label', 'field', '<span>What are you publishing?</span>'); f.appendChild(title);
+      const bar = el('div', 'share-row');
+      bar.appendChild(button('Publish to website', 'btn btn-primary', b => {
+        if (!title.value.trim()) return toast('Say what you are publishing first.', true);
+        const trip = away.length ? `\n\nYour journal says you’re still away (${away.join(', ')}). These pages can show today’s date, so you may want to wait until you’re home.` : '';
+        if (confirm(`Publish to your live website?\n\n${ready.map(i => `• ${i.title} (${i.change})`).join('\n')}${trip}`)) pubAction(b, '', { paths: ready.map(i => i.path), title: title.value, live: true }, 'Published. The website updates in a few minutes.');
+      }));
+      r.append(ul, f, bar);
+    }
+
+    const drafts = own.filter(i => i.state === 'draft');
+    const d = section('Drafts', drafts.length ? 'Saved in the Studio only. These are not sent anywhere.' : 'No drafts.');
+    if (drafts.length) {
+      const ul = el('ul', 'pub-list');
+      drafts.forEach(i => ul.appendChild(line(i, button('Mark ready', 'btn-mini', b => pubAction(b, '/ready', { paths: [i.path], ready: true })))));
+      d.appendChild(ul);
+    }
+  }
+
+  $('#pub-chip').addEventListener('click', async () => {
+    showPubNote(''); $('#pub-dialog').showModal(); renderPublish();
+    $('#pub-busy').hidden = false;
+    away = await journal.away().catch(() => []);
+    try { const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); showPubNote(r.note); await loadList(); await reopen(); }
+    catch (e) { showPubNote(e.message); } finally { $('#pub-busy').hidden = true; }
+  });
+  $('#pub-close').addEventListener('click', () => $('#pub-dialog').close());
 
   // ---------- git ----------
   async function refreshGit() {
+    refreshPublish();
     try { state.git = await api('/api/git'); } catch { state.git = null; }
     const chip = $('#git-chip');
     const g = state.git;
@@ -844,8 +1080,7 @@
     $('#git-branch').textContent = g.branch || 'detached HEAD';
     const up = g.remote && g.remote.ahead ? ` ↑${g.remote.ahead}` : '';
     $('#git-count').textContent = [g.changes.length ? `${g.changes.length} changed` : '', up.trim()].filter(Boolean).join(' · ');
-    chip.classList.toggle('warn', g.protected);
-    chip.title = g.protected ? `On ${g.branch || 'detached HEAD'} — create a feature branch before committing` : 'Branch and commit';
+    chip.title = 'Branches and commits, by hand. For everyday use, use Publish.';
     if (!$('#git-dialog').open) return;
     fillGitDialog();
   }
@@ -892,15 +1127,35 @@
     } catch (e) { toast(e.message, true); }
   }
 
+  // ---------- daily log and guide ----------
+  const daily = DailyLog({
+    api, json, el, esc, toast, today, refreshPublish, refreshGit: () => refreshGit(), publishing: () => state.publish,
+    openSkill: async slug => { if (await selectCollection('chronicles')) await openItem(slug); },
+    addSkill: () => selectCollection('chronicles', 'skill')
+  });
+  async function openDaily() {
+    if (state.view === 'daily') return;
+    if (!show('daily')) return;
+    try { await daily.open(today()); } catch (e) { toast(e.message, true); }
+  }
+  const journal = Journal({
+    api, json, el, esc, toast, store,
+    compile: async ({ title, body, at }) => {
+      if (!await selectCollection('journeys')) return;
+      setDoc({ slug: null, kind: 'default', values: { ...blankValues('default'), title, season: seasonOf(at), year: at.slice(0, 4) }, body });
+      autoSlug(); state.savedKey = ''; refreshChrome(); // not saved anywhere yet, so leaving asks first
+      toast('Here are your notes as a journey. Add a region, then shape it. Your journal keeps the originals.');
+    }
+  });
+  async function openJournal() { if (state.view !== 'journal' && show('journal')) await journal.open(); }
+  const guide = Guide({ el, esc, start: k => (k.journal ? openJournal() : k.daily ? openDaily() : selectCollection(k.coll, k.kind)) });
+  function openGuide() { if (show('guide')) guide.render($('#gu-body'), state.schema); }
+
   // ---------- tags view ----------
   const TV_NAMES = { tags: 'Tags', tech_stack: 'Tech stack', tools: 'Tools', genre: 'Genre', skills: 'Skills' };
 
   async function openTags() {
-    if (state.view === 'edit' && !guard()) return;
-    state.view = 'tags';
-    $('.workroom').hidden = true; $('#tags-view').hidden = false; $('#settings-view').hidden = true;
-    history.replaceState(null, '', '#tags');
-    renderTabs();
+    if (!show('tags')) return;
     await loadVocab();
     renderTagView();
   }
@@ -1091,7 +1346,7 @@
 
 
   // ---------- start from an existing entry ----------
-  const SKIP_WHEN_COPYING = ['title', 'date', 'finished_date', 'permalink', 'isbn', 'badge_image', 'cert_url', 'summary'];
+  const SKIP_WHEN_COPYING = ['title', 'date', 'finished_date', 'permalink', 'isbn', 'badge_image', 'cert_url', 'summary', 'flower'];
   function renderStartFrom() {
     const wrap = $('#start-wrap'), sel = $('#start-from');
     wrap.hidden = !!state.slug || !state.items.length;
@@ -1253,13 +1508,96 @@
     return state.settings;
   }
 
+  async function loadConversions() { try { state.conversions = await api('/api/conversions'); Amounts.custom(state.conversions); } catch { state.conversions = null; } }
+
+  /** Kitchen conversions: the standard ones, and your own, which win. */
+  function conversionSettings(g) {
+    const c = state.conversions; if (!c) { g.appendChild(el('p', 'hint', 'Could not load your conversions.')); return; }
+    const button = (text, cls, fn, label) => { const b = el('button', cls); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+    const field = (value, ph, label, cls) => { const i = el('input', cls); i.type = 'text'; i.value = value; i.placeholder = ph; i.autocomplete = 'off'; i.setAttribute('aria-label', label); return i; };
+    const lines = { weights: el('div', 'cv-list'), units: el('div', 'cv-list') };
+    const line = (kind, name, is) => {
+      const l = el('div', 'cv-row'), [v, w] = kind === 'weights' ? is.split('=').map(s => s.trim()) : ['', is], n = field(name, kind === 'weights' ? 'Almond butter' : 'stick', kind === 'weights' ? 'Ingredient' : 'Name of the measure', 'cv-name');
+      const from = kind === 'weights' ? field(v || '1 cup', '1 cup', 'This much', 'cv-from') : null, to = field(w || '', kind === 'weights' ? '250 g' : '8 tbsp', 'Is this much', 'cv-to');
+      const eq = el('span'); eq.textContent = '='; l.append(...(from ? [n, from] : [Object.assign(el('span'), { textContent: '1' }), n]), eq, to, button('×', 'rf-x', () => l.remove(), `Remove ${name || 'this line'}`));
+      l.read = () => [n.value.trim(), from ? `${from.value.trim()} = ${to.value.trim().replace(/^([\d.]+)$/, '$1 g')}` : to.value.trim(), to.value.trim()]; lines[kind].append(l); return n;
+    };
+    for (const kind of ['weights', 'units']) for (const [name, is] of Object.entries(c[kind])) line(kind, name, is);
+    const part = (title, help, kind, add) => { const b = el('div', 'cv-part'); b.append(el('h4', null, title), el('p', 'hint', help), lines[kind], button(add, 'btn-mini', () => line(kind, '', '').focus())); return b; };
+    const save = button('Save conversions', 'btn btn-primary', async () => {
+      const next = {}; for (const kind of ['weights', 'units']) { next[kind] = {}; for (const l of lines[kind].children) { const [name, is, to] = l.read(); if (!name && !to) continue; if (!name) return toast('One of your conversions has no name.', true); if (name in next[kind]) return toast(`${name} is in the list twice.`, true); next[kind][name] = is; } }
+      try { state.conversions = await api('/api/conversions', json('PUT', next)); Amounts.custom(state.conversions); recipeParts = null; toast('Conversions saved. Publish them like any other change.'); await refreshGit(); renderSettings(); }
+      catch (e) { toast(e.message, true); }
+    });
+    const bar = el('div', 'st-inline'); bar.append(save);
+    g.append(part('Your ingredient weights', 'What an amount weighs, so cups and grams can convert. Used in every recipe, unless a box says its own.', 'weights', '+ Add an ingredient'), part('Your own measures', 'Anything you measure with, like a stick of butter or your protein scoop.', 'units', '+ Add a measure'), bar);
+
+    const std = el('details', 'cv-std'); std.append(el('summary', null, 'Standard conversions'));
+    std.append(el('p', 'hint', 'These are always there. Press Change to put your own number in your list instead.'));
+    const ms = el('div', 'cv-measures'); for (const [a, b] of Amounts.measures) ms.append(el('span', null, `${esc(a)} = ${esc(b)}`)); std.append(ms);
+    const find = field('', 'Find an ingredient', 'Find an ingredient', 'cv-find'), table = el('div', 'cv-weights'), mine = new Set(Object.keys(c.weights).map(Amounts.key));
+    const draw = () => {
+      const q = find.value.trim().toLowerCase(); table.replaceChildren();
+      for (const w of Amounts.weights) {
+        if (q && !w.names.some(n => n.toLowerCase().includes(q))) continue;
+        const name = w.names[0][0].toUpperCase() + w.names[0].slice(1), l = el('div', 'cv-weight'), used = w.names.some(n => mine.has(Amounts.key(n)));
+        l.append(el('b', null, esc(name)), el('span', null, `1 cup = ${w.grams} g`), used ? el('small', null, 'using yours') : button('Change', 'linkish', () => { const n = line('weights', name, `1 cup = ${w.grams} g`), to = n.parentElement.querySelector('.cv-to'); to.scrollIntoView({ block: 'center' }); to.focus(); to.select(); }, `Change the weight of ${name}`)); table.append(l);
+      }
+      if (table.children.length) return;
+      const note = el('p', 'hint', 'Not in the standard list. Looking in the USDA’s foods…'); table.append(note);
+      clearTimeout(draw.wait); draw.wait = setTimeout(async () => {
+        let found = []; try { found = (await api('/api/weights?q=' + encodeURIComponent(q))).results; } catch (e) { toast(e.message, true); }
+        if (find.value.trim().toLowerCase() !== q) return;
+        note.textContent = found.length ? 'Not in the standard list, but the USDA has these:' : 'No weight found. Add your own above.';
+        for (const w of found) { const l = el('div', 'cv-weight'); l.append(el('b', null, esc(w.name)), el('span', null, `1 cup = ${w.grams} g`), button('Add', 'linkish', () => { const n = line('weights', q[0].toUpperCase() + q.slice(1), `1 cup = ${w.grams} g`); n.scrollIntoView({ block: 'center' }); n.focus(); n.select(); }, `Add ${w.name} to my list`)); table.append(l); }
+      }, 350);
+    };
+    find.addEventListener('input', draw); draw(); std.append(find, table, el('p', 'hint', 'Weights are from the USDA’s FoodData Central. Brands and how full you pack a cup make a difference, so a kitchen scale beats any chart.')); g.append(std);
+  }
+
+  const upd = { from: null, u: null, since: 0, lost: '', done: false, error: '', paint: () => {} }; // from: the version being replaced, while an update runs
+  const BY_THEN = 25 * 60e3; // Google stops the job after 20 minutes
+  function updateSettings(g) {
+    const note = el('p', 'hint'), b = el('button', 'btn btn-primary'), log = el('a', 'linkish small', 'See what Google says ↗');
+    b.type = 'button'; log.target = '_blank'; log.rel = 'noopener noreferrer'; g.append(note, b, el('div'), log);
+    upd.paint = () => {
+      const u = upd.u, mins = Math.floor((Date.now() - upd.since) / 60e3); let text, press = '', go;
+      if (upd.done) { text = 'Updated. Save your work, then reload to use the new version.'; press = 'Reload'; go = () => location.reload(); }
+      else if (upd.from !== null) text = upd.lost ? `Can’t check on the update right now, but it carries on without this page. ${upd.lost}` : `Updating, ${mins < 1 ? 'just started' : mins + ' min so far'}. It usually takes 5 to 10 minutes, and you can keep working.`;
+      else if (!u) text = upd.error || 'Checking for a newer version…';
+      else if (u.note) text = u.note;
+      else if (!u.available) text = 'You have the newest version.';
+      else { text = u.state === 'failed' ? 'The last update didn’t finish, so you still have the version from before. Nothing was lost.' : 'A newer version is ready.'; press = u.state === 'failed' ? 'Try again' : 'Update Studio'; go = start; }
+      note.textContent = text; b.hidden = !press; b.disabled = false; b.textContent = press; b.onclick = go;
+      log.hidden = !(u && u.log && !upd.done && (upd.from !== null || (u.available && u.state === 'failed'))); if (u && u.log) log.href = u.log;
+    };
+    const start = async () => {
+      b.disabled = true;
+      try { upd.u = await api('/api/update', json('POST', {})); watchUpdate(); } catch (e) { b.disabled = false; toast(e.message, true); }
+    };
+    upd.paint();
+    if (upd.from === null && !upd.done) api('/api/update').then(u => { upd.u = u; upd.error = ''; if (u.state === 'running' && u.available) watchUpdate(); }).catch(e => { upd.error = e.message; }).finally(() => upd.paint());
+  }
+  /** One of these runs at a time, whichever screen you are on. It always ends: updated, failed or out of time. */
+  async function watchUpdate() {
+    if (upd.from !== null) return;
+    const began = Date.now(); let missed = 0;
+    upd.from = upd.u.version; upd.since = Date.parse(upd.u.since) || began; upd.lost = ''; upd.paint();
+    while (upd.from !== null) {
+      await new Promise(r => setTimeout(r, 10000));
+      try { upd.u = await api('/api/update'); missed = 0; upd.lost = ''; } catch (e) { if (++missed >= 3) upd.lost = e.message; upd.paint(); continue; } // a miss or two is normal while it restarts
+      const late = Date.now() - upd.since > BY_THEN;
+      if (upd.u.version !== upd.from) {
+        upd.from = null; upd.done = true; toast('The Studio is updated.');
+        if (state.view !== 'settings') { const n = $('#banner'); n.hidden = false; n.textContent = 'The Studio is updated. Save your work, then reload this page.'; }
+      } else if (late || upd.u.state === 'failed' || (upd.u.state === 'idle' && Date.now() - began > 120e3)) { upd.from = null; upd.u.state = 'failed'; toast('The update didn’t finish.', true); }
+      upd.paint();
+    }
+  }
+
   async function openSettings() {
-    if (state.view === 'edit' && !guard()) return;
-    state.view = 'settings';
-    $('.workroom').hidden = true; $('#tags-view').hidden = true; $('#settings-view').hidden = false;
-    history.replaceState(null, '', '#settings');
-    renderTabs();
-    await loadSettings();
+    if (!show('settings')) return;
+    await Promise.all([loadSettings(), loadConversions()]);
     renderSettings();
   }
 
@@ -1311,7 +1649,7 @@
     const cov = el('label', 'st-switch'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.onlineCovers;
     cb.addEventListener('change', () => save({ onlineCovers: cb.checked }, cb.checked ? 'Online covers on.' : 'Online covers off.'));
     cov.append(cb, el('span', null, 'Show book covers from Open Library'));
-    row(g2, 'Covers', cov, 'Your browser loads a cover by ISBN when none is cached in the site folder. Turn off to stay fully offline. ISBN lookup still works when you click it.');
+    row(g2, 'Covers', cov, 'The Studio looks a cover up by ISBN, then by title and author, when none is in the site folder. Turn off to stay fully offline. ISBN lookup still works when you click it.');
 
     // Git & preview
     const g3 = group('Git and preview');
@@ -1326,6 +1664,31 @@
     ptb.appendChild(ptsv);
     row(g3, 'Preview port', ptb, 'Where “Preview” serves the site. Applies the next time you start it.');
 
+
+    if (s.info.hosted) updateSettings(group('Update Studio', 'Puts the newest version of the Studio online. Your drafts, journal and settings stay as they are.'));
+
+    // GitHub token (online only: on your own computer git uses your own sign-in)
+    if (s.info.hosted) {
+      const g6 = group('GitHub', 'The token that lets the online Studio push branches and open pull requests.');
+      const tokIn = input('password', '', 'github_pat_…');
+      const link = el('a', 'btn', '1. Make a token on GitHub ↗'); link.target = '_blank'; link.rel = 'noopener noreferrer';
+      const sv = el('button', 'btn btn-primary', '2. Save token'); sv.type = 'button';
+      const box = el('div', 'st-inline'); box.append(link, tokIn, sv);
+      const r6 = row(g6, 'New token', box, 'Checking the current token…'), note = r6.querySelector('small');
+      const paint = t => { note.textContent = tokenNote(t); };
+      api('/api/settings/github-token').then(t => {
+        link.href = t.link; paint(t);
+        r6.querySelector('.st-control').appendChild(el('small', 'hint', `The GitHub page opens filled in. Choose <b>Only select repositories</b> → <b>${esc(t.repo)}</b>, press <b>Generate token</b>, copy it, then paste it here. It is tested before it replaces the old one.`));
+      }).catch(e => { note.textContent = e.message; });
+      sv.addEventListener('click', async () => {
+        if (!tokIn.value.trim()) return toast('Paste the new token first.', true);
+        sv.disabled = true; sv.textContent = 'Testing…';
+        try { const t = await api('/api/settings/github-token', json('PUT', { token: tokIn.value.trim() })); tokIn.value = ''; paint(t); $('#banner').hidden = true; toast('New token saved. You can delete the old one on GitHub.'); }
+        catch (e) { toast(e.message, true); } finally { sv.disabled = false; sv.textContent = '2. Save token'; }
+      });
+    }
+
+    conversionSettings(group('Kitchen conversions', 'For your recipes. They are saved in your website’s files, so they go live when you publish them.'));
 
     // Website (writes to the site's own files)
     const g5 = group('Website', 'These edit files inside your site folder (_config.yml and assets/js/chat.js). They show up as changed files in the git panel, so commit and push them like any other edit.');
@@ -1375,15 +1738,26 @@
     const dl = el('dl', 'st-about');
     const add = (k, v) => { dl.appendChild(el('dt', null, esc(k))); dl.appendChild(el('dd', null, `<code>${esc(v)}</code>`)); };
     add('Studio', `v${i.version} on Node ${i.node}`);
-    add('Address', `http://localhost:${i.port}${i.host !== '127.0.0.1' ? ` (bound to ${i.host})` : ''}`);
+    add('Address', i.hosted ? location.origin : `http://localhost:${i.port}${i.host !== '127.0.0.1' ? ` (bound to ${i.host})` : ''}`);
     add('Site folder', i.repo + (i.repoExists ? '' : '  (not found; run npm run setup)'));
     add('Site source', i.siteRemote);
     add('Settings file', i.configFile);
     g4.appendChild(dl);
+    if (i.hosted) { add('Signed in as', i.hosted.user); return; }
     const quit = el('button', 'btn btn-danger', 'Quit the Studio'); quit.type = 'button';
     quit.addEventListener('click', quitStudio);
     g4.appendChild(quit);
     g4.appendChild(el('p', 'small muted', 'The site folder and Studio port are set in config.json (or JEKYLL_REPO and PORT) and need a restart to change.'));
+  }
+
+  const daysLeft = t => (t.expires ? Math.ceil((new Date(t.expires) - Date.now()) / 864e5) : Infinity);
+  const tokenNote = t => (!t.ok ? 'The current token has stopped working. Make a new one.' : t.expires ? `The current token works until ${t.expires}.` : 'The current token works.');
+  /** Say so before the token runs out, not when a push fails. */
+  async function warnToken() {
+    const t = await api('/api/settings/github-token').catch(() => null);
+    if (!t || (t.ok && daysLeft(t) > 14)) return;
+    const b = $('#banner'); b.hidden = false; b.textContent = tokenNote(t) + ' ';
+    const go = el('button', 'linkish', 'Replace it in Settings'); go.type = 'button'; go.addEventListener('click', openSettings); b.appendChild(go);
   }
 
   async function quitStudio() {
@@ -1396,12 +1770,12 @@
 
   // ---------- share on GitHub ----------
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  let prInfo = null;
+  let prFor = null; // the branch the pull request form was filled in for
   async function fillShare() {
     const g = state.git; if (!g || !g.remote) return;
     const r = g.remote, sync = $('#git-sync'), pr = $('#git-pr');
     const pull = $('#git-pull'), push = $('#git-push');
-    pr.hidden = true; pull.hidden = true;
+    pr.hidden = true; pull.hidden = true; $('#pr-form').hidden = true;
     if (!r.web) { sync.textContent = 'This site folder has no GitHub remote called origin.'; push.disabled = true; return; }
     const notes = [];
     if (g.protected) {
@@ -1425,9 +1799,15 @@
       pr.href = `${r.web}/compare/${encodeURIComponent(base)}...${g.branch.split('/').map(encodeURIComponent).join('/')}?expand=1`;
       pr.textContent = 'Open pull request ↗'; pr.hidden = false;
       try {
-        prInfo = (await api('/api/git/pr')).pr;
-        if (prInfo && state.git === g) { pr.href = prInfo.url; pr.textContent = prInfo.state === 'MERGED' ? 'Pull request merged ↗' : `Review pull request #${prInfo.number} ↗`; }
-      } catch { /* the compare link still works */ }
+        const d = await api('/api/git/pr');
+        if (state.git !== g) return;
+        if (d.pr) { pr.href = d.pr.url; pr.textContent = { MERGED: `Pull request #${d.pr.number} merged ↗`, CLOSED: `Pull request #${d.pr.number} closed ↗` }[d.pr.state] || `Review pull request #${d.pr.number} ↗`; }
+        if (d.canCreate) {
+          if (!d.pr) pr.hidden = true;
+          if (prFor !== g.branch) { prFor = g.branch; $('#pr-title').value = d.title; $('#pr-body').value = ''; }
+          $('#pr-form').hidden = !!g.changes.length;
+        }
+      } catch (e) { sync.textContent += ` Could not check for a pull request: ${e.message}`; /* the link to GitHub still works */ }
     }
   }
   async function shareAction(btn, path, ok) {
@@ -1439,6 +1819,15 @@
     } catch (e) { toast(e.message, true); }
     finally { btn.textContent = label; fillShare(); }
   }
+  $('#pr-create').addEventListener('click', async e => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try {
+      const { pr } = await api('/api/git/pr', json('POST', { title: $('#pr-title').value, body: $('#pr-body').value }));
+      prFor = null; toast(`Opened pull request #${pr.number}.`);
+      await fillShare();
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
+  });
   $('#git-fetch').addEventListener('click', e => shareAction(e.currentTarget, '/api/git/fetch', 'Checked GitHub.'));
   $('#git-main').addEventListener('click', async e => {
     await shareAction(e.currentTarget, '/api/git/sync-main', 'Switched to main and pulled the latest.');
@@ -1462,35 +1851,59 @@
     if (s.status === 'starting' && sdlg.open) { clearTimeout(siteTimer); siteTimer = setTimeout(pollSite, 1500); }
   }
   async function pollSite() { try { paintSite(await api('/api/site')); } catch { /* server restarting */ } }
-  $('#site-chip').addEventListener('click', async () => { await pollSite(); sdlg.showModal(); });
+  // The whole website, built from what is saved here. Online this replaces the local Jekyll server.
+  const rdlg = $('#real-dialog');
+  async function showRealSite() {
+    if (isDirty()) {
+      if (!confirm('The preview shows saved work. Save as a draft first?')) return;
+      await (state.view === 'daily' ? daily.save(false) : save()); if (isDirty()) return;
+    }
+    const note = $('#real-note'), frame = $('#real-frame'), open = $('#real-open');
+    frame.hidden = open.hidden = true; frame.removeAttribute('src');
+    note.hidden = false; note.textContent = 'Building your website with your drafts… this can take up to half a minute.';
+    if (!rdlg.open) rdlg.showModal();
+    try {
+      const r = await api('/api/preview', json('POST', { coll: state.view === 'edit' ? state.cur : '', slug: state.view === 'edit' ? state.slug : '' }));
+      frame.src = open.href = r.page; note.hidden = true; frame.hidden = open.hidden = false;
+    } catch (e) { note.textContent = e.message; }
+  }
+  $('#real-close').addEventListener('click', () => { rdlg.close(); $('#real-frame').removeAttribute('src'); });
+  $('#btn-real').addEventListener('click', showRealSite);
+
+  $('#site-chip').addEventListener('click', async () => { if (state.settings && state.settings.info.hosted) return showRealSite(); await pollSite(); sdlg.showModal(); });
   $('#site-close').addEventListener('click', () => { clearTimeout(siteTimer); sdlg.close(); });
   $('#site-start').addEventListener('click', async () => { try { paintSite(await api('/api/site/start', json('POST', {}))); } catch (e) { toast(e.message, true); } });
   $('#site-stop').addEventListener('click', async () => { try { paintSite(await api('/api/site/stop', json('POST', {}))); } catch (e) { toast(e.message, true); } });
   pollSite();
 
   window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
-  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('#form').requestSubmit(); } });
+  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.view === 'daily') daily.save(false); else if (state.view === 'edit') $('#form').requestSubmit(); } });
 
   // ---------- boot ----------
   (async function init() {
     try {
       state.schema = await api('/api/schema');
-      await loadSettings();
+      await loadSettings(); loadConversions();
+      if (state.settings && state.settings.info.hosted) { $('#quit-chip').hidden = true; warnToken(); }
       if (!state.schema.repoExists) {
         const b = $('#banner'); b.hidden = false;
         b.innerHTML = `The Jekyll repo wasn't found at <code>${esc(state.schema.repo)}</code>. Set <code>JEKYLL_REPO</code> or copy <code>config.example.json</code> to <code>config.json</code>, then restart.`;
       }
       const ids = state.schema.collections.map(c => c.id);
-      const want = location.hash.slice(1);
+      const want = /[?&]journal\b/.test(location.search) ? 'journal' : location.hash.slice(1); // ?journal survives signing in, for a Home Screen shortcut
       state.cur = ids.includes(want) ? want : ids.includes(store.get('ws.cur')) ? store.get('ws.cur') : ids[0];
       renderTabs();
-      $('#cab-title').textContent = col().label;
+      $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
       $('#btn-new').textContent = `+ New ${col().singular}`;
+      state.savedKey = snapshot(); // nothing written yet, so nothing to ask about
+      if (want === 'journal') openJournal(); // first, so it's ready to type in
       await loadList();
       openNew();
-      refreshGit();
+      refreshGit(); catchUp();
       if (want === 'tags') await openTags();
       if (want === 'settings') await openSettings();
+      if (want === 'daily') await openDaily();
+      if (want === 'guide') openGuide();
     } catch (e) { toast(e.message, true); }
   })();
 })();

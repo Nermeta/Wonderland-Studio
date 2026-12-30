@@ -18,10 +18,13 @@
     </div>
     <nav id="tabs" class="tabs" aria-label="Collections"></nav>
     <div class="header-actions">
+    <button id="pub-chip" class="git-chip pub-chip" type="button" hidden title="Drafts, ready pages and publishing">
+      <span class="git-glyph">✦</span><span>Publish</span><span id="pub-count" class="git-count"></span>
+    </button>
     <button id="git-chip" class="git-chip" type="button" hidden title="Branch and commit">
       <span class="git-glyph">⎇</span><span id="git-branch"></span><span id="git-count" class="git-count"></span>
     </button>
-    <button id="site-chip" class="git-chip" type="button" title="Run the website locally to check it">
+    <button id="site-chip" class="git-chip" type="button" title="See the website with your drafts, before publishing">
       <span class="git-glyph">◐</span><span>Preview</span><span id="site-dot" class="site-dot" hidden></span>
     </button>
     <button id="quit-chip" class="git-chip quit-chip" type="button" title="Stop the Studio">
@@ -32,13 +35,14 @@
 
   <div id="banner" class="banner" hidden></div>
 
-  <main class="workroom">
+  <main class="workroom" id="edit-view">
     <!-- LEFT: the cabinet -->
     <aside class="cabinet">
       <div class="cabinet-head">
         <h2 id="cab-title">The Cabinet</h2>
         <button id="btn-new" class="btn btn-primary" type="button">+ New</button>
       </div>
+      <p id="cab-about" class="small muted cab-about"></p>
       <input id="search" class="search" type="search" placeholder="Search this drawer…" aria-label="Search">
       <div id="filters" class="filters"></div>
       <ul id="item-list" class="item-list"></ul>
@@ -57,6 +61,7 @@
         </div>
 
         <div id="kindbar" class="kindbar" hidden></div>
+        <div id="what-goes"></div>
         <div id="warnings" class="notice warn" hidden></div>
 
         <div class="panes" id="pane-tabs" role="tablist">
@@ -76,6 +81,10 @@
             <div id="af-out" class="af-out"></div>
           </div>
           <div id="layout" class="layout"></div>
+          <div id="recipe-wrap" hidden>
+            <div class="rf-mode"><span class="small muted" id="recipe-note"></span><button type="button" id="recipe-raw" class="linkish"></button></div>
+            <div id="recipe-form" class="rf"></div>
+          </div>
           <div id="body-wrap" class="field body-field">
             <span id="body-label">Body <em>(Markdown)</em></span>
             <div id="md-bar" class="md-bar" role="toolbar" aria-label="Markdown formatting"></div>
@@ -85,7 +94,7 @@
         </div>
 
         <div id="pane-preview" hidden>
-          <p class="small muted">An approximation of the site layout using this entry's front matter. Run a real Jekyll build for pixel-accurate output.</p>
+          <p class="small muted">A quick sketch of the page as you type. <button type="button" id="btn-real" class="linkish">See it on the real website</button></p>
           <iframe id="preview-frame" class="preview-frame" sandbox="" title="Preview"></iframe>
         </div>
 
@@ -93,7 +102,8 @@
           <button type="button" id="btn-delete" class="btn btn-danger" hidden>Off with its head</button>
           <span class="spacer"></span>
           <button type="button" id="btn-revert" class="btn">Revert</button>
-          <button type="submit" id="btn-save" class="btn btn-primary">Save to repo</button>
+          <button type="submit" id="btn-save" class="btn">Save draft</button>
+          <button type="button" id="btn-ready" class="btn btn-primary" title="Save, and mark it finished so it can be published">Save as ready</button>
         </div>
       </form>
     </section>
@@ -113,6 +123,82 @@
     </div>
   </section>
 
+  <section id="daily-view" class="workroom" hidden>
+    <aside class="cabinet">
+      <div class="cabinet-head"><h2>Daily log</h2></div>
+      <p class="small muted cab-about">What you practiced, one form a day for every subject. It shows up under “Recent practice” on each subject’s page.</p>
+      <ul id="dl-days" class="item-list"></ul>
+    </aside>
+    <div class="bench">
+      <div class="bench-head dl-top">
+        <label class="field"><span>Day</span><input id="dl-date" type="date"></label>
+        <button id="dl-today" class="btn" type="button">Today</button>
+        <span id="dl-dirty" class="dirty" hidden>● unsaved</span>
+      </div>
+      <p class="small muted">Fill in what you did and skip the rest. Everything is optional.</p>
+      <div id="dl-skills"></div>
+      <select id="dl-more" class="dl-more" aria-label="Add another subject"></select>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="dl-save" class="btn">Save draft</button>
+        <button type="button" id="dl-ready" class="btn btn-primary" title="Save, and mark it finished so it can be published">Save as ready</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="journal-view" class="tags-view" hidden>
+    <div class="tv-panel journal">
+      <div class="tv-head"><h2>Journal</h2><div class="seg"><button id="jn-tab-notes" type="button">Notes</button><button id="jn-tab-map" type="button">Map</button></div></div>
+      <p class="small muted">Only for you. Your notes and pins stay in the Studio and are never published.</p>
+      <div id="jn-side-map" hidden>
+        <form id="mp-search" class="mp-search" role="search"><input id="mp-q" type="search" maxlength="200" placeholder="Address, place name or coordinates" aria-label="Find a place" enterkeyhint="search"><button id="mp-go" class="btn" type="submit">Find</button></form>
+        <ul id="mp-found" class="mp-found"></ul>
+        <div class="mp-bar"><button id="mp-here" class="btn btn-primary" type="button">Pin where I am</button><span class="small muted">or tap the map</span></div>
+        <div id="mp-map" role="region" aria-label="Map of your pins"></div>
+        <p id="mp-note" class="small muted" hidden>The map pictures aren’t loading. You can still pin where you are.</p>
+        <div id="mp-form" class="mp-form" hidden>
+          <h3 id="mp-form-title"></h3>
+          <label class="field"><span>Name</span><input id="mp-name" type="text" maxlength="100" placeholder="The noodle place by the gate"></label>
+          <div id="mp-kinds" class="jn-kinds" role="group" aria-label="What kind of pin"></div>
+          <label class="field"><span>Note</span><textarea id="mp-text" rows="3" maxlength="10000" placeholder="Why this place?"></textarea></label>
+          <label class="field"><span>Date</span><input id="mp-date" type="date"><small class="hint">When you were there. Any day in the past works, or leave it empty.</small></label>
+          <label class="field"><span>Trip</span><select id="mp-trip"></select></label>
+          <p class="small muted">To move the pin, drag it or tap somewhere else.</p>
+          <div class="share-row"><button id="mp-save" class="btn btn-primary" type="button">Save pin</button><button id="mp-cancel" class="btn" type="button">Cancel</button></div>
+        </div>
+        <div id="mp-show" class="jn-kinds" role="group" aria-label="Which pins to show"></div>
+        <ul id="mp-list" class="jn-day"></ul>
+      </div>
+      <div id="jn-side-notes">
+      <div id="jn-none"><p>Name a trip to start writing. When you’re home, your notes become the first draft of a journey.</p><button id="jn-start" class="btn btn-primary" type="button">Start a trip</button></div>
+      <div id="jn-pick" class="jn-pick" hidden>
+        <select id="jn-trip" aria-label="Trip"></select>
+        <button id="jn-rename" class="linkish small" type="button">Rename</button>
+        <button id="jn-done" class="linkish small" type="button">I’m home</button>
+        <button id="jn-remove" class="linkish small" type="button">Remove</button>
+        <button id="jn-new" class="linkish small" type="button">New trip</button>
+      </div>
+      <div id="jn-write" hidden>
+        <div id="jn-kinds" class="jn-kinds" role="group" aria-label="What kind of note"></div>
+        <textarea id="jn-text" rows="4" maxlength="10000" placeholder="What just happened? What did you learn?" aria-label="Note"></textarea>
+        <button id="jn-add" class="btn btn-primary jn-add" type="button">Add to journal</button>
+        <div id="jn-notes"></div>
+      </div>
+      <div id="jn-foot" class="jn-foot" hidden>
+        <p class="small muted">Checked notes are copied into a new journey, sorted under its headings, without their dates.</p>
+        <button id="jn-compile" class="btn" type="button"></button>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="guide-view" class="tags-view" hidden>
+    <div class="tv-panel guide">
+      <div class="tv-head"><h2>What goes where</h2></div>
+      <div id="gu-body"></div>
+    </div>
+  </section>
+
   <section id="settings-view" class="tags-view" hidden>
     <div class="tv-panel">
       <div class="tv-head"><h2>Settings</h2><span id="st-saved" class="small muted"></span></div>
@@ -128,6 +214,17 @@
       <span class="spacer"></span>
       <button class="btn" id="confirm-no" type="button">Keep it</button>
       <button class="btn btn-danger" id="confirm-yes" type="button">Remove</button>
+    </div>
+  </dialog>
+
+  <dialog id="pub-dialog" class="wide">
+    <h3>Publish</h3>
+    <p id="pub-note" class="notice warn" hidden></p>
+    <div id="pub-body"></div>
+    <div class="actions">
+      <span id="pub-busy" class="small muted" hidden>Checking GitHub…</span>
+      <span class="spacer"></span>
+      <button class="btn" id="pub-close" type="button">Close</button>
     </div>
   </dialog>
 
@@ -168,12 +265,27 @@
         <button class="btn btn-primary" id="git-push" type="button">Push branch</button>
         <a class="btn btn-primary" id="git-pr" target="_blank" rel="noopener noreferrer" hidden>Open pull request ↗</a>
       </div>
-      <p class="small muted">Only feature branches are pushed, never main. Review and merge the pull request on GitHub.</p>
+      <div id="pr-form" class="pr-form" hidden>
+        <label class="field"><span>Pull request title</span><input id="pr-title" type="text" maxlength="200"></label>
+        <label class="field"><span>Description (optional)</span><textarea id="pr-body" rows="3"></textarea></label>
+        <div class="actions"><span class="spacer"></span><button class="btn btn-primary" id="pr-create" type="button">Open pull request</button></div>
+      </div>
+      <p class="small muted">Only feature branches are pushed, never main. Open the pull request here, then review and merge it on GitHub.</p>
     </div>
     <div class="actions">
       <span class="spacer"></span>
       <button class="btn" id="git-close" type="button">Close</button>
     </div>
+  </dialog>
+
+  <dialog id="real-dialog" class="real">
+    <div class="real-bar">
+      <h3>Website preview</h3><span class="small muted">Only you can see this</span><span class="spacer"></span>
+      <a class="btn" id="real-open" target="_blank" rel="noopener" hidden>Full screen ↗</a>
+      <button class="btn" id="real-close" type="button">Close</button>
+    </div>
+    <p id="real-note" class="notice" hidden></p>
+    <iframe id="real-frame" title="Website preview" hidden></iframe>
   </dialog>
 
   <dialog id="site-dialog" class="wide">
@@ -192,6 +304,12 @@
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
+  <script src="amounts.js"></script>
+  <script src="recipe.js"></script>
+  <script src="daily.js"></script>
+  <script src="map.js"></script>
+  <script src="journal.js"></script>
+  <script src="guide.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
