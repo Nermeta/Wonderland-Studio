@@ -354,6 +354,8 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
   if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
   const skills = Object.keys(skillInfo).sort();
   if (c.id === 'chronicles') suggestions.requires = skills;
+  // a field note's notebook can be any subject in the Garden
+  if (c.id === 'field-notes') suggestions.platform = [...new Set([...Object.values(skillInfo).map(s => s.domain).filter(Boolean).sort((a, b) => a.localeCompare(b)), ...suggestions.platform])];
   res.json({
     items,
     suggestions,

@@ -3,7 +3,7 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-daily-'));
 const put = (f, s) => { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), s); };
 put('_config.yml', 'title: T\n');
-put('_learning-logs/kung-fu.md', '---\ntitle: "Kung Fu"\nstatus: in-progress\nrhythm: [stances, forms]\n---\n');
+put('_learning-logs/kung-fu.md', '---\ntitle: "Kung Fu"\ndomain: Martial Arts\nstatus: in-progress\nrhythm: [stances, forms]\n---\n');
 put('_learning-logs/stance.md', '---\ntitle: "Stance"\nparent: kung-fu\n---\n');
 put('_tutorials/smoothie.md', '---\ntitle: "Smoothie"\nlayout: recipe\nskill: kung-fu\n---\n');
 Object.assign(process.env, { JEKYLL_REPO: tmp, STUDIO_CONFIG: path.join(tmp, 'c.json'), STUDIO_TEMPLATES: path.join(tmp, 't.json') });
@@ -46,6 +46,10 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server');
   assert.deepStrictEqual((await call('/api/c/explorations')).suggestions.skill, ['kung-fu']);
   r = await call('/api/c/discoveries', { kind: 'default', values: { title: 'Chan', skill: 'kung-fu' }, body: 'x' }, 'POST');
   assert.match(fs.readFileSync(path.join(tmp, '_deep-dives', r.slug + '.md'), 'utf8'), /^skill: kung-fu$/m);
+
+  // a field note can go in a notebook for any subject in the Garden
+  const nb = (await call('/api/c/field-notes')).suggestions.platform;
+  assert.strictEqual(nb[0], 'Martial Arts'); assert.ok(nb.includes('HackTheBox')); assert.strictEqual(new Set(nb).size, nb.length);
 
   // guides point only to kinds that exist
   const kinds = COLLECTIONS.flatMap(c => Object.values(c.kinds)), names = new Set([...kinds.map(k => k.label), 'Daily log']);

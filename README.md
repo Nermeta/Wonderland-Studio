@@ -46,7 +46,7 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Discoveries | `_deep-dives/` | |
 | Garden | `_learning-logs/` | **Skill** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a skill) |
 | Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
-| Field Notes | `_writeups/` | |
+| Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses the skill's domain |
 
 **Daily log**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
 
@@ -68,7 +68,7 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 ## Templates and starting from an existing entry
 
 - **Start from** (top of every new-entry form) copies another entry's fields and body but not its identity (title, date, ISBN, summary), so a new tutorial can reuse an older one's tags and structure.
-- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (box writeup, tutorial, deep dive, new skill, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
+- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (field note, box writeup, tutorial, deep dive, new skill, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
 
 ## Auto-fill and writing
 

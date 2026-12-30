@@ -859,6 +859,7 @@
   const schedulePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refreshPreview, 350); };
 
   function previewDoc(v, html) {
+    const notebook = state.cur === 'field-notes' && (v.platform || (state.meta.skillInfo[v.skill] || {}).domain);
     const rating = Math.max(0, Math.min(5, parseInt(v.rating, 10) || 0));
     const dt = v.date && /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? new Date(v.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
     const tags = a => (a || []).map(t => `<span class="t">${esc(t)}</span>`).join('');
@@ -869,7 +870,7 @@
       rating && `<span class="stars">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>`,
       v.estimated_read && `<span>${esc(v.estimated_read)} min read</span>`,
       v.pages && `<span>${esc(v.pages)} pages</span>`,
-      v.platform && `<span>${esc(v.platform)}</span>`,
+      notebook && `<span>${esc(notebook)}</span>`,
       v.outcome && `<span class="d">${esc(v.outcome)}</span>`
     ].filter(Boolean).join('');
     const stack = v.tech_stack || v.tools || v.genre;
