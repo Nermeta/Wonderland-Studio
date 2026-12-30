@@ -46,9 +46,10 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Discoveries | `_deep-dives/` | |
 | Garden | `_learning-logs/` | **Subject** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a subject) |
 | Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
+| Journeys | `_journeys/` | Trips you took to learn something. Hidden on the website until you publish one |
 | Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses its subject's domain |
 
-**Daily log**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
+**Daily log**, **Journal**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
 
 Every section has an optional **Subject** field. It lists the entry on that subject's page in the Garden, and links back. (In the files it is still `skill`.)
 
@@ -64,6 +65,14 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 - **Normalize on save:** a tag you add takes the spelling already used most often (type `DNS`, get `dns`). Tags already on an entry are never rewritten.
 - **✦ Suggest tags** (tags field): scores your existing tags against the entry's title, summary, topic and body, and also offers the entry's own tech stack/tools/genre values. Offline and private. Click a suggestion to add it; dashed ones are new to your vocabulary.
 - **Ask Claude** (optional): appears when an API key is set. It sends the entry's title, summary and body, plus your tag vocabulary, to the Claude API and returns up to 8 tags, reusing your spellings. Set `ANTHROPIC_API_KEY` in your environment (preferred), or `"anthropicApiKey"` in the git-ignored `config.json`. The model defaults to `claude-haiku-5-5`; override with `STUDIO_TAG_MODEL` or `"tagModel"`. It costs API usage per click.
+
+## Journal and journeys
+
+**Journal** is for quick private notes while you're away. Name a trip, pick what kind of note it is, type and press **Add to journal**. With no signal, notes wait in that browser and are sent when it's back (the page has to be open already). To open straight to it from a phone, add `<your Studio's address>/?journal` to the Home Screen.
+
+The website's repository is public, so the journal is kept beside the Studio's settings (`journal.json`, git-ignored; online, your private bucket) and never in the site folder. **Make a journey** copies the notes you leave checked into a new entry in **Journeys**, under matching headings and without their dates. Until you press **I'm home**, publishing reminds you that pages can show today's date.
+
+A journey shows only a region, season and year. The website's Journeys section stays hidden until one is published. Leaves, field notes and the rest get an optional **Journey** field once there is a journey to choose.
 
 ## Templates and starting from an existing entry
 

@@ -747,3 +747,21 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .linkish.small { font-size: .8rem; }
 .dl-head .linkish { white-space: nowrap; }
 @media (max-width: 920px) { #daily-view .bench { order: -1; } }
+
+/* ---------- journal: made for a phone in one hand ---------- */
+.journal { max-width: 44rem; }
+.jn-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: .8rem 0; } .jn-pick select { flex: 1 1 14rem; min-width: 0; }
+.jn-pick .linkish { min-height: 40px; }
+.jn-kinds { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
+.jn-kind { min-height: 42px; padding: 0 1rem; border: 1px solid var(--line); border-radius: 99px; background: none; color: var(--text); font: 600 .92rem var(--body); cursor: pointer; }
+.jn-kind[aria-pressed=true] { border-color: var(--teal); background: rgba(0, 229, 204, .14); color: #fff; }
+.journal textarea { width: 100%; font-size: 1.05rem; line-height: 1.6; }
+.jn-add { width: 100%; min-height: 48px; margin: .6rem 0 1.2rem; }
+.journal h3 { font: 600 .95rem var(--body); color: var(--brass-hi); margin: 1.4rem 0 .3rem; }
+.jn-day { list-style: none; margin: 0; padding: 0; }
+.jn-note { display: flex; gap: .8rem; padding: .8rem 0; border-top: 1px solid var(--line); } .jn-note > input { accent-color: var(--teal); width: 1.15rem; height: 1.15rem; margin: .15rem 0 0; flex: none; }
+.jn-main { flex: 1; min-width: 0; } .jn-main .m { font-size: .85rem; color: #a9afc2; } .jn-main .m b { color: var(--text); }
+.jn-main p { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.jn-tools { display: flex; gap: 1.2rem; } .jn-tools .linkish { min-height: 32px; }
+.jn-foot { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.jn-main .pill { display: inline-block; }

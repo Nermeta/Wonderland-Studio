@@ -52,7 +52,7 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server');
   assert.strictEqual(nb[0], 'Martial Arts'); assert.ok(nb.includes('HackTheBox')); assert.strictEqual(new Set(nb).size, nb.length);
 
   // guides point only to kinds that exist
-  const kinds = COLLECTIONS.flatMap(c => Object.values(c.kinds)), names = new Set([...kinds.map(k => k.label), 'Daily log']);
+  const kinds = COLLECTIONS.flatMap(c => Object.values(c.kinds)), names = new Set([...kinds.map(k => k.label), 'Daily log', 'Journal']);
   for (const k of kinds) { assert.ok(k.guide && k.guide.put, k.label); for (const [, where] of k.guide.not || []) assert.ok(names.has(where), where); }
 
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
