@@ -1,5 +1,5 @@
 /* The Journal's map: private pins for memories and places. journal.js owns the pins; this draws them and asks for new ones.
-   The map pictures come from OpenStreetMap, which sees the area being looked at but never the pins. */
+   The map pictures and place search come from OpenStreetMap, which sees the area on screen and the words searched for, but never the pins. */
 const PinMap = ({ el, esc, toast, store, button, actions }) => {
   const $ = s => document.querySelector(s), VIEW = 'ws.map.view';
   const KINDS = [['memory', 'Memory', '♥'], ['favorite', 'Favorite place', '★'], ['learned', 'Learned here', '✎'], ['want', 'Want to go', '⚑']].map(([id, label, glyph]) => ({ id, label, glyph }));
@@ -52,13 +52,34 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
     draftMark.on('dragend', () => place(draftMark.getLatLng()));
     chips('#mp-kinds', KINDS, draft.kind, k => { draft.kind = k; drawDraft(); });
   }
-  function close() { draft = null; $('#mp-form').hidden = true; drawDraft(); draw(); }
+  function close() { $('#mp-q').value = ''; draft = null; $('#mp-form').hidden = true; drawDraft(); draw(); }
   async function save() {
     if (!draft) return;
     const name = $('#mp-name').value.trim(); if (!name) { toast('Give the pin a name.', true); return $('#mp-name').focus(); }
     const b = $('#mp-save'); b.disabled = true;
     try { if (await actions.save({ ...draft, name, note: $('#mp-text').value.trim(), trip: $('#mp-trip').value })) close(); } finally { b.disabled = false; }
   }
+  const DEG = String.raw`([NSEW])?\s*([+-]?\d+(?:\.\d+)?)\s*(?:°|º)?\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|”|'')\s*)?([NSEW])?`;
+  /** "35.01, 135.76", "35.01 N 135.76 E" or 35°00'41.8"N 135°46'05.2"E, read here without asking anyone. */
+  function coordinates(text) {
+    const m = new RegExp(`^${DEG}(?:\\s*,\\s*|\\s+|(?<=[NSEW]))${DEG}$`, 'i').exec(text.trim()); if (!m) return null;
+    const one = i => { const side = (m[i] || m[i + 4] || '').toUpperCase(), n = Math.abs(+m[i + 1]) + (+m[i + 2] || 0) / 60 + (+m[i + 3] || 0) / 3600; return { side, v: /[SW]/.test(side) || m[i + 1].startsWith('-') ? -n : n }; };
+    let [a, b] = [one(1), one(6)]; if (/[EW]/.test(a.side) || /[NS]/.test(b.side)) [a, b] = [b, a];
+    if (/[EW]/.test(a.side) || /[NS]/.test(b.side) || Math.abs(a.v) > 90 || Math.abs(b.v) > 180) return null;
+    return [a.v, b.v];
+  }
+  const goTo = (at, name) => { $('#mp-found').replaceChildren(); map.setView(at, Math.max(map.getZoom(), 17)); place(at); if (name && !$('#mp-name').value.trim()) $('#mp-name').value = name; };
+  async function find() {
+    const q = $('#mp-q').value.trim(), out = $('#mp-found'); if (!q || !map) return;
+    const at = coordinates(q); if (at) return goTo(at);
+    const b = $('#mp-go'); b.disabled = true; out.replaceChildren(el('li', 'muted', 'Searching…'));
+    try {
+      const v = map.getBounds(), list = await actions.find(q, map.getZoom() > 5 ? [v.getWest(), v.getNorth(), v.getEast(), v.getSouth()] : null);
+      out.replaceChildren(...list.map(p => { const li = el('li'), x = button('', 'mp-hit', () => goTo([p.lat, p.lng], p.name)); x.innerHTML = `<b>${esc(p.name || p.where.split(',')[0])}</b><span>${esc(p.where)}</span>`; li.appendChild(x); return li; }));
+      if (!list.length) out.append(el('li', 'muted', 'Nothing found. Try adding the city, or tap the map.'));
+    } catch (e) { out.replaceChildren(el('li', 'muted', esc(e.message))); } finally { b.disabled = false; }
+  }
+
   function here() {
     if (!navigator.geolocation) return toast('This browser can’t tell where you are. Tap the map instead.', true);
     const b = $('#mp-here'), was = b.textContent; b.disabled = true; b.textContent = 'Finding you…';
@@ -76,7 +97,7 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
     const tools = el('div', 'jn-tools');
     if (!p.waiting) tools.append(button('Edit', 'linkish small', () => { if (draft && !confirm('Leave the pin you’re writing?')) return; write(p); map.panTo([p.lat, p.lng]); }));
     tools.append(button('Delete', 'linkish small', () => { if (confirm(`Delete the pin “${p.name}”?`)) { if (draft && draft.id === p.id) close(); actions.remove(p); } }));
-    const a = el('a', 'linkish small', 'Directions ↗'); a.href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; tools.append(a);
+    tools.append(button('Copy coordinates', 'linkish small', async () => { const c = `${p.lat}, ${p.lng}`; try { await navigator.clipboard.writeText(c); toast('Copied. Paste them into any maps app.'); } catch { prompt('Copy these coordinates', c); } }));
     box.appendChild(tools); return box;
   }
   function draw() {
@@ -93,6 +114,7 @@ const PinMap = ({ el, esc, toast, store, button, actions }) => {
     if (!list.length) ul.appendChild(el('li', 'muted', pins.length ? 'No pins of this kind yet.' : 'No pins yet. Tap the map to add your first.'));
   }
 
+  $('#mp-search').addEventListener('submit', e => { e.preventDefault(); find(); });
   $('#mp-here').addEventListener('click', here);
   $('#mp-save').addEventListener('click', save);
   $('#mp-cancel').addEventListener('click', close);

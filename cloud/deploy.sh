@@ -89,13 +89,31 @@ retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount
 # Google's ready-made sign-in only covers people in the project's own organization.
 if gcloud projects get-ancestors "$PROJECT" --format='value(type)' | grep -qx organization; then ORG=1; IAP=(--iap); else ORG=""; IAP=(); fi
 
+# The Studio's "Update Studio" button starts a job that installs the newest published version. The job has its own account;
+# the Studio may only start it and see how it went. When this file changes in a way an update needs, raise cloud/setup.txt.
+UPDATER="studio-updater@$PROJECT.iam.gserviceaccount.com" JOB=studio-update SETUP="$(cat cloud/setup.txt)"
+quiet() { retry "$@" >/dev/null; }
+updater() {
+  { gcloud iam service-accounts describe "$UPDATER" >/dev/null 2>&1 || gcloud iam service-accounts create studio-updater --display-name="Wonderland Studio updates"; } &&
+  quiet gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$UPDATER" --role=roles/run.sourceDeveloper --condition=None &&
+  quiet gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$UPDATER" --role=roles/serviceusage.serviceUsageConsumer --condition=None &&
+  quiet gcloud iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$UPDATER" --role=roles/iam.serviceAccountUser &&
+  quiet gcloud run jobs deploy "$JOB" --region="$REGION" --image=gcr.io/google.com/cloudsdktool/google-cloud-cli:slim --service-account="$UPDATER" \
+    --tasks=1 --max-retries=0 --task-timeout=20m --memory=1Gi --set-env-vars="PROJECT=$PROJECT,REGION=$REGION,SERVICE=$SERVICE,SETUP=$SETUP" \
+    --command=bash --args="-c,git clone -q --depth 1 -b studio-online https://github.com/Nermeta/Wonderland-Studio /tmp/studio && exec bash /tmp/studio/cloud/self-update.sh" &&
+  quiet gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$SA" --role=roles/run.jobsExecutor &&
+  quiet gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$SA" --role=roles/run.viewer
+}
+say "The Update Studio button"
+if updater; then UPDATE_JOB="projects/$PROJECT/locations/$REGION/jobs/$JOB"; else UPDATE_JOB=""; echo "Note: could not set up the button. Everything else still works; keep using cloud/update.sh."; fi
+
 say "Building and starting the Studio (a few minutes the first time)"
 gcloud run deploy "$SERVICE" --source=. --region="$REGION" --no-allow-unauthenticated ${IAP[@]+"${IAP[@]}"} \
   --service-account="$SA" --execution-environment=gen2 --cpu=1 --memory=1Gi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=180 \
   --clear-volumes --clear-volume-mounts \
   --add-volume="name=state,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" --add-volume-mount="volume=state,mount-path=/state" \
   --set-secrets="GITHUB_TOKEN=$SECRET:latest" \
-  --set-env-vars="^|^STUDIO_HOSTED=1|STUDIO_STATE_DIR=/state|STUDIO_CONFIG=/state/config.json|STUDIO_TEMPLATES=/state/templates.json|JEKYLL_REPO=/tmp/site|STUDIO_IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE|STUDIO_TOKEN_SECRET=projects/$NUMBER/secrets/$SECRET|STUDIO_ALLOWED_EMAILS=$ALLOWED_EMAILS|GIT_AUTHOR_NAME=$GIT_NAME|GIT_AUTHOR_EMAIL=$GIT_EMAIL|GIT_COMMITTER_NAME=$GIT_NAME|GIT_COMMITTER_EMAIL=$GIT_EMAIL"
+  --set-env-vars="^|^STUDIO_HOSTED=1|STUDIO_STATE_DIR=/state|STUDIO_CONFIG=/state/config.json|STUDIO_TEMPLATES=/state/templates.json|JEKYLL_REPO=/tmp/site|STUDIO_IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE|STUDIO_TOKEN_SECRET=projects/$NUMBER/secrets/$SECRET|STUDIO_UPDATE_JOB=$UPDATE_JOB|STUDIO_SETUP=$SETUP|STUDIO_VERSION=$(git rev-parse HEAD 2>/dev/null || true)|STUDIO_ALLOWED_EMAILS=$ALLOWED_EMAILS|GIT_AUTHOR_NAME=$GIT_NAME|GIT_AUTHOR_EMAIL=$GIT_EMAIL|GIT_COMMITTER_NAME=$GIT_NAME|GIT_COMMITTER_EMAIL=$GIT_EMAIL"
 
 say "Letting you in"
 gcloud beta services identity create --service=iap.googleapis.com >/dev/null

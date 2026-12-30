@@ -86,6 +86,7 @@ const Journal = ({ api, json, el, esc, toast, store, compile }) => {
   const map = PinMap({
     el, esc, toast, store, button,
     actions: {
+      find: (q, near) => api('/api/journal/find-place', json('POST', { q, near })),
       /** True once the pin is safe: in the Studio, or waiting here for a signal. */
       async save({ id, at, kind: k, name, note, lat, lng, trip: t }) {
         const pin = { kind: k, name, note, lat, lng, trip: t };

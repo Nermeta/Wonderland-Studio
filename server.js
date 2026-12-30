@@ -501,6 +501,7 @@ app.delete('/api/journal/trips/:id', wrap(async (req, res) => res.json(Journal.r
 app.post('/api/journal/notes', wrap(async (req, res) => res.json(Journal.addNote(req.body || {}))));
 app.put('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.editNote(req.params.id, req.body || {}))));
 app.delete('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.removeNote(req.params.id))));
+app.post('/api/journal/find-place', wrap(async (req, res) => res.json(await require('./lib/places').find(req.body || {}, req.get('accept-language'))))); // POST keeps searches out of the request log
 app.post('/api/journal/pins', wrap(async (req, res) => res.json(Journal.addPin(req.body || {}))));
 app.put('/api/journal/pins/:id', wrap(async (req, res) => res.json(Journal.editPin(req.params.id, req.body || {}))));
 app.delete('/api/journal/pins/:id', wrap(async (req, res) => res.json(Journal.removePin(req.params.id))));
@@ -960,6 +961,12 @@ app.put('/api/settings/github-token', wrap(async (req, res) => {
   await GitHub.keep(tok, hostedCfg.tokenSecret);
   res.json(await GitHub.status(tok, web).catch(() => ({ ok: true, expires: null })));
 }));
+
+// ---------- update the online Studio ----------
+const Update = require('./lib/update').make();
+const onlineOnly = () => { if (!Hosted) throw httpErr(404, 'On your own computer, update with “git pull”.'); };
+app.get('/api/update', wrap(async (req, res) => { onlineOnly(); res.json(await Update.check()); }));
+app.post('/api/update', wrap(async (req, res) => { onlineOnly(); res.json(await Update.start()); }));
 
 // ---------- quit (so the desktop shortcut's window can be closed from the browser) ----------
 app.post('/api/quit', (req, res) => {

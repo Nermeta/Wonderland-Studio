@@ -9,7 +9,7 @@
     "shortcut": "node scripts/make-shortcut.js",
     "setup": "node scripts/setup.js",
     "doctor": "node scripts/doctor.js",
-    "test": "node test/tags.js && node test/amounts.js && node test/recipe.js && node test/weights.js && node test/settings.js && node test/site.js && node test/hosted.js && node test/publish.js && node test/preview.js && node test/daily.js && node test/journal.js && node test/roundtrip.js"
+    "test": "node test/tags.js && node test/amounts.js && node test/recipe.js && node test/weights.js && node test/settings.js && node test/site.js && node test/hosted.js && node test/publish.js && node test/preview.js && node test/daily.js && node test/journal.js && node test/update.js && node test/roundtrip.js"
   },
   "license": "UNLICENSED",
   "private": true,

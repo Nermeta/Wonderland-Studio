@@ -151,6 +151,8 @@
       <div class="tv-head"><h2>Journal</h2><div class="seg"><button id="jn-tab-notes" type="button">Notes</button><button id="jn-tab-map" type="button">Map</button></div></div>
       <p class="small muted">Only for you. Your notes and pins stay in the Studio and are never published.</p>
       <div id="jn-side-map" hidden>
+        <form id="mp-search" class="mp-search" role="search"><input id="mp-q" type="search" maxlength="200" placeholder="Address, place name or coordinates" aria-label="Find a place" enterkeyhint="search"><button id="mp-go" class="btn" type="submit">Find</button></form>
+        <ul id="mp-found" class="mp-found"></ul>
         <div class="mp-bar"><button id="mp-here" class="btn btn-primary" type="button">Pin where I am</button><span class="small muted">or tap the map</span></div>
         <div id="mp-map" role="region" aria-label="Map of your pins"></div>
         <p id="mp-note" class="small muted" hidden>The map pictures aren’t loading. You can still pin where you are.</p>
