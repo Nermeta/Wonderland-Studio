@@ -1555,31 +1555,44 @@
     find.addEventListener('input', draw); draw(); std.append(find, table, el('p', 'hint', 'Weights are from the USDA’s FoodData Central. Brands and how full you pack a cup make a difference, so a kitchen scale beats any chart.')); g.append(std);
   }
 
-  let updating = null; // the version being replaced, while an update runs
+  const upd = { from: null, u: null, since: 0, lost: '', done: false, error: '', paint: () => {} }; // from: the version being replaced, while an update runs
+  const BY_THEN = 25 * 60e3; // Google stops the job after 20 minutes
   function updateSettings(g) {
-    const note = el('p', 'hint', 'Checking for a newer version…'), b = el('button', 'btn btn-primary', 'Update Studio'); b.type = 'button'; b.hidden = true; g.append(note, b);
-    const shown = () => note.isConnected;
-    const watch = async (started = Date.now()) => {
-      b.hidden = true; note.textContent = 'Updating. This takes a few minutes, and you can keep working. Save before you reload.';
-      while (updating !== null) {
-        await new Promise(r => setTimeout(r, 10000));
-        let u; try { u = await api('/api/update'); } catch { continue; } // it can be out of reach for a moment while it restarts
-        if (u.version !== updating) {
-          updating = null; toast('The Studio is updated.');
-          note.textContent = 'Updated. Reload to use the new version.'; b.textContent = 'Reload'; b.hidden = false; b.onclick = () => location.reload();
-          if (!shown()) { const n = $('#banner'); n.hidden = false; n.textContent = 'The Studio is updated. Save your work, then reload this page.'; }
-        } else if (u.state === 'failed' || (u.state === 'idle' && Date.now() - started > 120e3)) { updating = null; paint({ ...u, state: 'failed' }); toast('The update didn’t finish.', true); }
-      }
+    const note = el('p', 'hint'), b = el('button', 'btn btn-primary'), log = el('a', 'linkish small', 'See what Google says ↗');
+    b.type = 'button'; log.target = '_blank'; log.rel = 'noopener noreferrer'; g.append(note, b, el('div'), log);
+    upd.paint = () => {
+      const u = upd.u, mins = Math.floor((Date.now() - upd.since) / 60e3); let text, press = '', go;
+      if (upd.done) { text = 'Updated. Save your work, then reload to use the new version.'; press = 'Reload'; go = () => location.reload(); }
+      else if (upd.from !== null) text = upd.lost ? `Can’t check on the update right now, but it carries on without this page. ${upd.lost}` : `Updating, ${mins < 1 ? 'just started' : mins + ' min so far'}. It usually takes 5 to 10 minutes, and you can keep working.`;
+      else if (!u) text = upd.error || 'Checking for a newer version…';
+      else if (u.note) text = u.note;
+      else if (!u.available) text = 'You have the newest version.';
+      else { text = u.state === 'failed' ? 'The last update didn’t finish, so you still have the version from before. Nothing was lost.' : 'A newer version is ready.'; press = u.state === 'failed' ? 'Try again' : 'Update Studio'; go = start; }
+      note.textContent = text; b.hidden = !press; b.disabled = false; b.textContent = press; b.onclick = go;
+      log.hidden = !(u && u.log && !upd.done && (upd.from !== null || (u.available && u.state === 'failed'))); if (u && u.log) log.href = u.log;
     };
-    const paint = u => {
-      b.hidden = !u.ready || !u.available || u.state === 'running'; b.disabled = false; b.textContent = u.state === 'failed' ? 'Try again' : 'Update Studio';
-      note.textContent = u.note || (!u.available ? 'You have the newest version.' : u.state === 'failed' ? 'The last update didn’t finish, so you still have the version from before. Nothing was lost.' : 'A newer version is ready.');
-      b.onclick = async () => {
-        b.disabled = true;
-        try { const r = await api('/api/update', json('POST', {})); updating = r.version; watch(); } catch (e) { b.disabled = false; toast(e.message, true); }
-      };
+    const start = async () => {
+      b.disabled = true;
+      try { upd.u = await api('/api/update', json('POST', {})); watchUpdate(); } catch (e) { b.disabled = false; toast(e.message, true); }
     };
-    api('/api/update').then(u => { if (u.state === 'running' && u.available) { const on = updating !== null; updating = u.version; if (on) note.textContent = 'Updating. This takes a few minutes.'; else watch(); } else paint(u); }).catch(e => { note.textContent = e.message; });
+    upd.paint();
+    if (upd.from === null && !upd.done) api('/api/update').then(u => { upd.u = u; upd.error = ''; if (u.state === 'running' && u.available) watchUpdate(); }).catch(e => { upd.error = e.message; }).finally(() => upd.paint());
+  }
+  /** One of these runs at a time, whichever screen you are on. It always ends: updated, failed or out of time. */
+  async function watchUpdate() {
+    if (upd.from !== null) return;
+    const began = Date.now(); let missed = 0;
+    upd.from = upd.u.version; upd.since = Date.parse(upd.u.since) || began; upd.lost = ''; upd.paint();
+    while (upd.from !== null) {
+      await new Promise(r => setTimeout(r, 10000));
+      try { upd.u = await api('/api/update'); missed = 0; upd.lost = ''; } catch (e) { if (++missed >= 3) upd.lost = e.message; upd.paint(); continue; } // a miss or two is normal while it restarts
+      const late = Date.now() - upd.since > BY_THEN;
+      if (upd.u.version !== upd.from) {
+        upd.from = null; upd.done = true; toast('The Studio is updated.');
+        if (state.view !== 'settings') { const n = $('#banner'); n.hidden = false; n.textContent = 'The Studio is updated. Save your work, then reload this page.'; }
+      } else if (late || upd.u.state === 'failed' || (upd.u.state === 'idle' && Date.now() - began > 120e3)) { upd.from = null; upd.u.state = 'failed'; toast('The update didn’t finish.', true); }
+      upd.paint();
+    }
   }
 
   async function openSettings() {
