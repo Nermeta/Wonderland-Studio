@@ -18,7 +18,8 @@ const { make } = require('../lib/update'), places = require('../lib/places'), jo
   let u = await old.check(); assert.ok(u.ready && u.available && u.state === 'idle');
   assert.strictEqual((await old.start()).state, 'running');
   const posts = () => seen.filter(s => s.method === 'POST'); assert.deepStrictEqual(posts().map(s => [s.url, s.body]), [[`https://run.googleapis.com/v2/${job}:run`, '{}']]);
-  fake.run = { completionStatus: 'EXECUTION_RUNNING' }; await old.start(); assert.strictEqual(posts().length, 1, 'one update at a time');
+  assert.match(u.log, /^https:\/\/console\.cloud\.google\.com\/run\/jobs\/details\/r\/studio-update\/executions\?project=p$/);
+  fake.run = { completionStatus: 'EXECUTION_RUNNING', createTime: '2027-01-01T00:00:00Z' }; assert.strictEqual((await old.start()).since, '2027-01-01T00:00:00Z'); assert.strictEqual(posts().length, 1, 'one update at a time');
   fake.run = { completionStatus: 'EXECUTION_FAILED', completionTime: 'x' }; assert.strictEqual((await old.check()).state, 'failed');
   fake.setup = '2\n'; u = await old.check(); assert.ok(!u.ready); assert.match(u.note, /Google setup/); await assert.rejects(old.start(), /Google setup/);
   const same = make({ STUDIO_UPDATE_JOB: job, STUDIO_VERSION: sha, STUDIO_SETUP: '1' }); assert.strictEqual((await same.check()).available, false); await assert.rejects(same.start(), /newest/);
