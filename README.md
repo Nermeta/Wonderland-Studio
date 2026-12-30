@@ -44,17 +44,18 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Library | `_book-reviews/` | Cover preview (local `assets/images/covers/<isbn>.jpg`, else Open Library by ISBN) and a **Look up ISBN** button that searches Open Library by title and author |
 | Emblems | `_certifications/` | **Certification** (badge art, shape picker with live display-case preview) and **Education** kinds |
 | Discoveries | `_deep-dives/` | |
-| Garden | `_learning-logs/` | **Skill** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a skill) |
+| Garden | `_learning-logs/` | **Subject** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a subject) |
 | Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
-| Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses the skill's domain |
+| Journeys | `_journeys/` | Trips you took to learn something. Hidden on the website until you publish one |
+| Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses its subject's domain |
 
-**Daily log**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
+**Daily log**, **Journal**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
 
-Every section has an optional **Skill** field. It lists the entry on that skill's page in the Garden, and links back.
+Every section has an optional **Subject** field. It lists the entry on that subject's page in the Garden, and links back. (In the files it is still `skill`.)
 
 ## Daily log
 
-One form a day covers every skill that is in progress: check off what you did, and add minutes or a note if you like. The checkboxes come from the skill's **Daily rhythm** field. Each day is one file in the website's `_data/daily/` folder, with its own draft and ready state, and saving an empty day removes it. The website lists practiced days under **Recent practice** on each skill's page. **Keep this note off the page** hides a note there, but once published it is still in the website's public repository.
+One form a day covers every subject that is in progress: check off what you did, and add minutes or a note if you like. The checkboxes come from the subject's **Daily rhythm** field. Each day is one file in the website's `_data/daily/` folder, with its own draft and ready state, and saving an empty day removes it. The website lists practiced days under **Recent practice** on each subject's page. **Keep this note off the page** hides a note there, but once published it is still in the website's public repository.
 
 Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` and `public` default read from `_config.yml`. The Preview tab renders the entry's front matter and Markdown in the site's look (an approximation; a real Jekyll build is the final word). The **Visible to the AI chat** switch writes `public: false`, which keeps the entry out of `context.json`.
 
@@ -65,10 +66,18 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 - **✦ Suggest tags** (tags field): scores your existing tags against the entry's title, summary, topic and body, and also offers the entry's own tech stack/tools/genre values. Offline and private. Click a suggestion to add it; dashed ones are new to your vocabulary.
 - **Ask Claude** (optional): appears when an API key is set. It sends the entry's title, summary and body, plus your tag vocabulary, to the Claude API and returns up to 8 tags, reusing your spellings. Set `ANTHROPIC_API_KEY` in your environment (preferred), or `"anthropicApiKey"` in the git-ignored `config.json`. The model defaults to `claude-haiku-5-5`; override with `STUDIO_TAG_MODEL` or `"tagModel"`. It costs API usage per click.
 
+## Journal and journeys
+
+**Journal** is for quick private notes while you're away. Name a trip, pick what kind of note it is, type and press **Add to journal**. With no signal, notes wait in that browser and are sent when it's back (the page has to be open already). To open straight to it from a phone, add `<your Studio's address>/?journal` to the Home Screen.
+
+The website's repository is public, so the journal is kept beside the Studio's settings (`journal.json`, git-ignored; online, your private bucket) and never in the site folder. **Make a journey** copies the notes you leave checked into a new entry in **Journeys**, under matching headings and without their dates. Until you press **I'm home**, publishing reminds you that pages can show today's date.
+
+A journey shows only a region, season and year. The website's Journeys section stays hidden until one is published. Leaves, field notes and the rest get an optional **Journey** field once there is a journey to choose.
+
 ## Templates and starting from an existing entry
 
 - **Start from** (top of every new-entry form) copies another entry's fields and body but not its identity (title, date, ISBN, summary), so a new tutorial can reuse an older one's tags and structure.
-- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (field note, box writeup, tutorial, deep dive, new skill, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
+- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (field note, box writeup, tutorial, deep dive, new subject, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
 
 ## Auto-fill and writing
 
@@ -77,8 +86,8 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 - **Summary:** the opening paragraph, to edit.
 - **Topic, category, domain:** the most common value among entries that share your tags, otherwise a value already used that is named in the title or tags.
 - **Platform and difficulty (Field Notes):** from the title (`HTB:`, `THM:`) and the box info table.
-- **Subjects, tools, tags:** your existing values that the entry names, plus any of its tags that are in that vocabulary.
-- **Audience:** the most common one in the collection. **Subject (Garden):** the title without “Study Log”.
+- **Covers, tools, tags:** your existing values that the entry names, plus any of its tags that are in that vocabulary.
+- **Audience:** the most common one in the collection. **Subtitle (Garden):** the title without “Study Log”.
 
 **Auto-fill with Claude** (needs an API key) also fills what rules can't, such as Difficulty and Outcome. Difficulty and Outcome must be one of the field's allowed options. It sends the entry's title, tags and body to the Claude API.
 

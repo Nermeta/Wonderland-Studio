@@ -1,4 +1,4 @@
-/* The Daily log: one form a day for every skill you're learning. app.js hands it what it needs. */
+/* The Daily log: one form a day for every subject you're learning. app.js hands it what it needs. */
 const DailyLog = ({ api, json, el, esc, toast, today, refreshPublish, refreshGit, publishing, openSkill, addSkill }) => {
   const $ = s => document.querySelector(s);
   let skills = {}, days = [], date = '', mtime = null, file = '', entry = {}, shown = [], saved = '', busy = false;
@@ -73,11 +73,11 @@ const DailyLog = ({ api, json, el, esc, toast, today, refreshPublish, refreshGit
     $('#dl-date').value = date; $('#dl-date').max = today();
     const root = $('#dl-skills'); root.replaceChildren(...shown.map(card));
     if (!shown.length) {
-      const p = el('p', 'notice warn', 'No skills are in progress yet. Add one in the Garden and it shows up here. '); p.appendChild(button('Add a skill', 'linkish', addSkill)); root.appendChild(p);
+      const p = el('p', 'notice warn', 'No subjects are in progress yet. Add one in the Garden and it shows up here. '); p.appendChild(button('Add a subject', 'linkish', addSkill)); root.appendChild(p);
     }
     const others = Object.keys(skills).filter(s => !shown.includes(s)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
     const more = $('#dl-more'); more.hidden = !others.length;
-    more.innerHTML = '<option value="">Add another skill…</option>' + others.map(s => `<option value="${esc(s)}">${esc(nameOf(s))}</option>`).join('');
+    more.innerHTML = '<option value="">Add another subject…</option>' + others.map(s => `<option value="${esc(s)}">${esc(nameOf(s))}</option>`).join('');
     drawDays(); changed();
   }
 

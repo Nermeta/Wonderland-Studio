@@ -5,7 +5,7 @@
 
   const state = {
     schema: null, cur: null,
-    items: [], meta: { suggestions: {}, skills: [], skillInfo: {}, badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
+    items: [], meta: { suggestions: {}, skills: [], skillInfo: {}, journeys: [], badges: [], covers: [], badgePrefix: '/assets/images/badges/' },
     slug: null, kind: null, values: {}, body: '', other: {}, warnings: [], mtime: null, file: '',
     newSlug: '', slugTouched: false,
     savedKey: '', pendingFile: null, pendingUrl: null,
@@ -55,12 +55,12 @@
 
   const col = () => state.schema.collections.find(c => c.id === state.cur);
   const kindDef = () => col().kinds[state.kind];
-  const visibleFields = () => kindDef().fields.filter(f => !f.hidden);
+  const visibleFields = () => kindDef().fields.filter(f => !f.hidden && (f.from !== 'journeys' || state.meta.journeys.length || state.values[f.key])); // no journeys yet: nothing to choose
   const snapshot = () => JSON.stringify([state.values, state.body, state.newSlug]);
   const isDirty = () => (state.view === 'daily' ? daily.dirty() : !!state.pendingFile || snapshot() !== state.savedKey);
   const isEmblemBadge = () => state.cur === 'emblems' && state.kind === 'badge';
   const imgSrc = () => state.pendingUrl || mediaUrl(state.values.badge_image);
-  const VIEWS = { edit: '#edit-view', daily: '#daily-view', tags: '#tags-view', guide: '#guide-view', settings: '#settings-view' };
+  const VIEWS = { edit: '#edit-view', daily: '#daily-view', journal: '#journal-view', tags: '#tags-view', guide: '#guide-view', settings: '#settings-view' };
   /** Switch screens. False if you chose to stay with unsaved work. */
   function show(view) {
     if (['edit', 'daily'].includes(state.view) && state.view !== view && !guard()) return false;
@@ -72,15 +72,18 @@
   const guard = () => !isDirty() || confirm('You have unsaved changes. Discard them?');
 
   // ---------- values ----------
+  const seasonOf = date => ['winter', 'spring', 'summer', 'autumn'][Math.floor((+date.slice(5, 7) % 12) / 3)]; // north of the equator; it's only a starting pick
   function blankValues(kindName) {
     const v = {};
     for (const f of col().kinds[kindName].fields) {
       if (f.hidden) continue;
       if (f.type === 'list') v[f.key] = [];
       else if (f.type === 'bool') v[f.key] = f.default != null ? f.default : false;
+      else if (f.key === 'season') v[f.key] = seasonOf(today());
+      else if (f.key === 'year') v[f.key] = today().slice(0, 4);
       else if (f.type === 'select') v[f.key] = f.options.includes('in-progress') ? 'in-progress' : f.options[0];
       else if (f.key === 'date' && state.cur !== 'emblems') v[f.key] = today();
-      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the skill you used last
+      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the subject you used last
       else v[f.key] = f.default != null ? String(f.default) : '';
     }
     return v;
@@ -120,7 +123,7 @@
     head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
     wrap.append(head, menu);
     nav.appendChild(wrap);
-    for (const [view, name, go] of [['daily', 'Daily log', () => openDaily()], ['tags', 'Tags', openTags], ['guide', 'Guide', openGuide], ['settings', 'Settings', openSettings]]) {
+    for (const [view, name, go] of [['daily', 'Daily log', () => openDaily()], ['journal', 'Journal', () => openJournal()], ['tags', 'Tags', openTags], ['guide', 'Guide', openGuide], ['settings', 'Settings', openSettings]]) {
       const b = el('button', 'tab' + (state.view === view ? ' active' : ''), name); b.type = 'button';
       b.addEventListener('click', go); nav.appendChild(b);
     }
@@ -152,7 +155,7 @@
     await loadVocab();
     const d = await api('/api/c/' + state.cur);
     state.items = d.items;
-    state.meta = { suggestions: d.suggestions, skills: d.skills, skillInfo: d.skillInfo || {}, badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
+    state.meta = { suggestions: d.suggestions, skills: d.skills, skillInfo: d.skillInfo || {}, journeys: d.journeys || [], badges: d.badges, covers: d.covers, badgePrefix: d.badgePrefix || state.meta.badgePrefix };
     renderList();
   }
 
@@ -239,7 +242,7 @@
   }
 
   function openNew(kindName) {
-    // most new Garden entries are leaves, but a leaf needs a skill to belong to
+    // most new Garden entries are leaves, but a leaf needs a subject to belong to
     const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
     // Explorations carries on with what you wrote last, and starts with a recipe
     const newest = [...state.items].filter(i => !i.error).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
@@ -508,16 +511,18 @@
   function buildRef(f) {
     const w = wrapField(f);
     const sel = el('select');
-    const slugs = state.meta.skills.filter(s => s !== state.slug);
+    const trips = f.from === 'journeys' && Object.fromEntries(state.meta.journeys.map(j => [j.slug, j.title]));
+    const slugs = trips ? Object.keys(trips) : state.meta.skills.filter(s => s !== state.slug);
+    const nameOf = o => (trips ? trips[o] : (state.meta.skillInfo[o] || {}).title) || o;
     const cur = state.values[f.key];
     const opts = ['', ...slugs, ...(cur && !slugs.includes(cur) ? [cur] : [])];
-    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc((state.meta.skillInfo[o] || {}).title || o) : '— choose a skill —'}</option>`).join('');
+    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc(nameOf(o)) : trips ? '— none —' : '— choose a subject —'}</option>`).join('');
     sel.value = cur || '';
     const gets = el('small', 'hint');
     const showGets = () => {
       const s = f.inherits && state.meta.skillInfo[sel.value];
       const all = s ? [s.domain, ...s.audience.map(a => a + ' audience'), ...s.tags].filter(Boolean) : [];
-      gets.textContent = all.length ? 'From this skill: ' + all.join(', ') : '';
+      gets.textContent = all.length ? 'From this subject: ' + all.join(', ') : '';
     };
     sel.addEventListener('change', () => { state.values[f.key] = sel.value; showGets(); afterChange(f.key); });
     w.append(sel, gets); showGets();
@@ -595,7 +600,7 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = mode === 'claude' ? 'Asking Claude…' : 'Thinking…';
     try {
-      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its skill's tags
+      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its subject's tags
       const values = given.length ? { ...state.values, tags: [...(state.values.tags || []), ...given] } : state.values;
       const r = await api('/api/tags/suggest', json('POST', { mode, field, values, body: state.body }));
       listEl.innerHTML = '';
@@ -1003,6 +1008,7 @@
       await loadList(); refreshGit();
     } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
   }
+  let away = []; // trips your journal has you still on
   function showPubNote(text) { const n = $('#pub-note'); n.hidden = !text; n.textContent = text || ''; }
 
   function renderPublish() {
@@ -1039,7 +1045,8 @@
       const bar = el('div', 'share-row');
       bar.appendChild(button('Publish to website', 'btn btn-primary', b => {
         if (!title.value.trim()) return toast('Say what you are publishing first.', true);
-        if (confirm(`Publish to your live website?\n\n${ready.map(i => `• ${i.title} (${i.change})`).join('\n')}`)) pubAction(b, '', { paths: ready.map(i => i.path), title: title.value, live: true }, 'Published. The website updates in a few minutes.');
+        const trip = away.length ? `\n\nYour journal says you’re still away (${away.join(', ')}). These pages can show today’s date, so you may want to wait until you’re home.` : '';
+        if (confirm(`Publish to your live website?\n\n${ready.map(i => `• ${i.title} (${i.change})`).join('\n')}${trip}`)) pubAction(b, '', { paths: ready.map(i => i.path), title: title.value, live: true }, 'Published. The website updates in a few minutes.');
       }));
       r.append(ul, f, bar);
     }
@@ -1056,6 +1063,7 @@
   $('#pub-chip').addEventListener('click', async () => {
     showPubNote(''); $('#pub-dialog').showModal(); renderPublish();
     $('#pub-busy').hidden = false;
+    away = await journal.away().catch(() => []);
     try { const r = await api('/api/publish/refresh', json('POST', {})); await refreshPublish(r); showPubNote(r.note); await loadList(); await reopen(); }
     catch (e) { showPubNote(e.message); } finally { $('#pub-busy').hidden = true; }
   });
@@ -1130,7 +1138,17 @@
     if (!show('daily')) return;
     try { await daily.open(today()); } catch (e) { toast(e.message, true); }
   }
-  const guide = Guide({ el, esc, start: k => (k.daily ? openDaily() : selectCollection(k.coll, k.kind)) });
+  const journal = Journal({
+    api, json, el, esc, toast, store,
+    compile: async ({ title, body, at }) => {
+      if (!await selectCollection('journeys')) return;
+      setDoc({ slug: null, kind: 'default', values: { ...blankValues('default'), title, season: seasonOf(at), year: at.slice(0, 4) }, body });
+      autoSlug(); state.savedKey = ''; refreshChrome(); // not saved anywhere yet, so leaving asks first
+      toast('Here are your notes as a journey. Add a region, then shape it. Your journal keeps the originals.');
+    }
+  });
+  async function openJournal() { if (state.view !== 'journal' && show('journal')) await journal.open(); }
+  const guide = Guide({ el, esc, start: k => (k.journal ? openJournal() : k.daily ? openDaily() : selectCollection(k.coll, k.kind)) });
   function openGuide() { if (show('guide')) guide.render($('#gu-body'), state.schema); }
 
   // ---------- tags view ----------
@@ -1830,11 +1848,12 @@
         b.innerHTML = `The Jekyll repo wasn't found at <code>${esc(state.schema.repo)}</code>. Set <code>JEKYLL_REPO</code> or copy <code>config.example.json</code> to <code>config.json</code>, then restart.`;
       }
       const ids = state.schema.collections.map(c => c.id);
-      const want = location.hash.slice(1);
+      const want = /[?&]journal\b/.test(location.search) ? 'journal' : location.hash.slice(1); // ?journal survives signing in, for a Home Screen shortcut
       state.cur = ids.includes(want) ? want : ids.includes(store.get('ws.cur')) ? store.get('ws.cur') : ids[0];
       renderTabs();
       $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
       $('#btn-new').textContent = `+ New ${col().singular}`;
+      if (want === 'journal') openJournal(); // first, so it's ready to type in
       await loadList();
       openNew();
       refreshGit(); catchUp();

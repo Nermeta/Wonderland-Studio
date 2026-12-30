@@ -125,7 +125,7 @@ function summarize(c, slug, doc, dflt) {
     title: d.title != null ? String(d.title) : slug,
     date: String(d.date || d.finished_date || d.date_end || d.date_start || '').slice(0, 10),
     status: d.status || d.outcome || '',
-    sub: String(d.author || d.institution || d.subject || d.parent || d.topic || d.platform || ''),
+    sub: d.region ? [d.region, [d.season, d.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ') : String(d.author || d.institution || d.subject || d.parent || d.topic || d.platform || ''),
     difficulty: d.difficulty || '',
     shape: d.shape || '',
     badge_image: d.badge_image ? String(d.badge_image) : '',
@@ -316,7 +316,7 @@ app.get('/api/schema', (req, res) => {
   });
 });
 
-/** Skills in the Garden: what a leaf or recipe takes from its skill, and what the Daily log lists. */
+/** Subjects in the Garden (`skill` in the files): what a leaf or recipe takes from its subject, and what the Daily log lists. */
 function gardenSkills(logs = listDocs(byId('chronicles'))) {
   const out = {};
   for (const i of logs) {
@@ -347,20 +347,22 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
   }
   const skillInfo = gardenSkills(c.id === 'chronicles' ? items : undefined);
   const parentKey = c.id === 'chronicles' ? 'parent' : 'skill';
-  // leaves and recipes are listed under their skill
+  // leaves and recipes are listed under their subject
   const mine = items.filter(i => !i.error && (i.kind === 'session' || i.kind === 'recipe')).sort((x, y) => y.date.localeCompare(x.date));
   const from = mine.map(i => readDoc(c, i.slug).data[parentKey]);
   mine.forEach((i, n) => { if (skillInfo[from[n]]) Object.assign(i, { sub: skillInfo[from[n]].title, status: '' }); });
-  if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
+  if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the subject you used last
   const skills = Object.keys(skillInfo).sort();
   if (c.id === 'chronicles') suggestions.requires = skills;
-  // a field note's notebook can be any subject in the Garden
+  if (c.id === 'journeys') suggestions.subjects = skills;
+  // a field note's notebook can be any domain in the Garden
   if (c.id === 'field-notes') suggestions.platform = [...new Set([...Object.values(skillInfo).map(s => s.domain).filter(Boolean).sort((a, b) => a.localeCompare(b)), ...suggestions.platform])];
   res.json({
     items,
     suggestions,
     skills,
     skillInfo,
+    journeys: listDocs(byId('journeys')).filter(i => !i.error).map(i => ({ slug: i.slug, title: i.title })),
     badges: c.id === 'emblems' ? listFiles(BADGE_DIR, /\.(png|jpe?g|webp|svg|gif)$/i) : [],
     covers: c.id === 'library' ? listFiles(COVER_DIR, /\.(jpe?g|png|webp)$/i) : [],
     badgePrefix: c.id === 'emblems' ? detectBadgePrefix(items) : null
@@ -488,6 +490,17 @@ app.put('/api/daily/:date', wrap(async (req, res) => {
   if (!b.force && Math.abs((now.mtime || 0) - (Number(b.mtime) || 0)) > 1) throw httpErr(409, 'This day changed since you opened it.', { conflict: true });
   res.json(Daily.write(date, b.skills));
 }));
+
+// ---------- travel journal: private, kept with the Studio's settings and never in the site folder ----------
+const { make: makeJournal, KINDS } = require('./lib/journal');
+const Journal = makeJournal(path.join(path.dirname(CONFIG_FILE), 'journal.json'));
+app.get('/api/journal', wrap(async (req, res) => res.json({ ...Journal.all(), kinds: KINDS })));
+app.post('/api/journal/trips', wrap(async (req, res) => res.json(Journal.addTrip(req.body || {}))));
+app.put('/api/journal/trips/:id', wrap(async (req, res) => res.json(Journal.editTrip(req.params.id, req.body || {}))));
+app.delete('/api/journal/trips/:id', wrap(async (req, res) => res.json(Journal.removeTrip(req.params.id))));
+app.post('/api/journal/notes', wrap(async (req, res) => res.json(Journal.addNote(req.body || {}))));
+app.put('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.editNote(req.params.id, req.body || {}))));
+app.delete('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.removeNote(req.params.id))));
 
 // ---------- site-wide values (title, URLs, chat worker) ----------
 app.get('/api/site-config', wrap(async (req, res) => { needRepo(); res.json(SiteConfig.read(REPO)); }));

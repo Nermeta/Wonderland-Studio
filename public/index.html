@@ -126,7 +126,7 @@
   <section id="daily-view" class="workroom" hidden>
     <aside class="cabinet">
       <div class="cabinet-head"><h2>Daily log</h2></div>
-      <p class="small muted cab-about">What you practiced, one form a day for every skill. It shows up under “Recent practice” on each skill’s page.</p>
+      <p class="small muted cab-about">What you practiced, one form a day for every subject. It shows up under “Recent practice” on each subject’s page.</p>
       <ul id="dl-days" class="item-list"></ul>
     </aside>
     <div class="bench">
@@ -137,11 +137,35 @@
       </div>
       <p class="small muted">Fill in what you did and skip the rest. Everything is optional.</p>
       <div id="dl-skills"></div>
-      <select id="dl-more" class="dl-more" aria-label="Add another skill"></select>
+      <select id="dl-more" class="dl-more" aria-label="Add another subject"></select>
       <div class="actions">
         <span class="spacer"></span>
         <button type="button" id="dl-save" class="btn">Save draft</button>
         <button type="button" id="dl-ready" class="btn btn-primary" title="Save, and mark it finished so it can be published">Save as ready</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="journal-view" class="tags-view" hidden>
+    <div class="tv-panel journal">
+      <div class="tv-head"><h2>Journal</h2><button id="jn-new" class="btn" type="button">New trip</button></div>
+      <p class="small muted">Private notes for while you’re away. They stay in the Studio and are never published.</p>
+      <div id="jn-none"><p>Name a trip to start writing. When you’re home, your notes become the first draft of a journey.</p><button id="jn-start" class="btn btn-primary" type="button">Start a trip</button></div>
+      <div id="jn-pick" class="jn-pick" hidden>
+        <select id="jn-trip" aria-label="Trip"></select>
+        <button id="jn-rename" class="linkish small" type="button">Rename</button>
+        <button id="jn-done" class="linkish small" type="button">I’m home</button>
+        <button id="jn-remove" class="linkish small" type="button">Remove</button>
+      </div>
+      <div id="jn-write" hidden>
+        <div id="jn-kinds" class="jn-kinds" role="group" aria-label="What kind of note"></div>
+        <textarea id="jn-text" rows="4" maxlength="10000" placeholder="What just happened? What did you learn?" aria-label="Note"></textarea>
+        <button id="jn-add" class="btn btn-primary jn-add" type="button">Add to journal</button>
+        <div id="jn-notes"></div>
+      </div>
+      <div id="jn-foot" class="jn-foot" hidden>
+        <p class="small muted">Checked notes are copied into a new journey, sorted under its headings, without their dates.</p>
+        <button id="jn-compile" class="btn" type="button"></button>
       </div>
     </div>
   </section>
@@ -261,6 +285,7 @@
   <script src="amounts.js"></script>
   <script src="recipe.js"></script>
   <script src="daily.js"></script>
+  <script src="journal.js"></script>
   <script src="guide.js"></script>
   <script src="app.js"></script>
 </body>
