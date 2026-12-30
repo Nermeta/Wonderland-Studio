@@ -14,7 +14,7 @@
   };
 
   // ---------- utils ----------
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }; // where you are, not UTC
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const slugify = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const base = p => String(p || '').split('/').pop();
@@ -57,9 +57,18 @@
   const kindDef = () => col().kinds[state.kind];
   const visibleFields = () => kindDef().fields.filter(f => !f.hidden);
   const snapshot = () => JSON.stringify([state.values, state.body, state.newSlug]);
-  const isDirty = () => !!state.pendingFile || snapshot() !== state.savedKey;
+  const isDirty = () => (state.view === 'daily' ? daily.dirty() : !!state.pendingFile || snapshot() !== state.savedKey);
   const isEmblemBadge = () => state.cur === 'emblems' && state.kind === 'badge';
   const imgSrc = () => state.pendingUrl || mediaUrl(state.values.badge_image);
+  const VIEWS = { edit: '#edit-view', daily: '#daily-view', tags: '#tags-view', guide: '#guide-view', settings: '#settings-view' };
+  /** Switch screens. False if you chose to stay with unsaved work. */
+  function show(view) {
+    if (['edit', 'daily'].includes(state.view) && state.view !== view && !guard()) return false;
+    state.view = view;
+    for (const [v, id] of Object.entries(VIEWS)) $(id).hidden = v !== view;
+    if (view !== 'edit') { history.replaceState(null, '', '#' + view); renderTabs(); }
+    return true;
+  }
   const guard = () => !isDirty() || confirm('You have unsaved changes. Discard them?');
 
   // ---------- values ----------
@@ -71,7 +80,7 @@
       else if (f.type === 'bool') v[f.key] = f.default != null ? f.default : false;
       else if (f.type === 'select') v[f.key] = f.options.includes('in-progress') ? 'in-progress' : f.options[0];
       else if (f.key === 'date' && state.cur !== 'emblems') v[f.key] = today();
-      else if (f.type === 'ref') v[f.key] = (state.meta.suggestions[f.key] || [])[0] || ''; // the skill you logged last
+      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the skill you used last
       else v[f.key] = f.default != null ? String(f.default) : '';
     }
     return v;
@@ -111,21 +120,17 @@
     head.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { const r = head.getBoundingClientRect(); menu.style.top = r.bottom + 2 + 'px'; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; } head.setAttribute('aria-expanded', String(!menu.hidden)); });
     wrap.append(head, menu);
     nav.appendChild(wrap);
-    const tb = el('button', 'tab' + (state.view === 'tags' ? ' active' : ''), 'Tags');
-    tb.type = 'button';
-    tb.addEventListener('click', openTags);
-    nav.appendChild(tb);
-    const sb = el('button', 'tab' + (state.view === 'settings' ? ' active' : ''), 'Settings');
-    sb.type = 'button';
-    sb.addEventListener('click', openSettings);
-    nav.appendChild(sb);
+    for (const [view, name, go] of [['daily', 'Daily log', () => openDaily()], ['tags', 'Tags', openTags], ['guide', 'Guide', openGuide], ['settings', 'Settings', openSettings]]) {
+      const b = el('button', 'tab' + (state.view === view ? ' active' : ''), name); b.type = 'button';
+      b.addEventListener('click', go); nav.appendChild(b);
+    }
   }
   document.addEventListener('click', () => { document.querySelectorAll('.tab-menu .menu').forEach(m => { m.hidden = true; }); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.tab-menu .menu').forEach(m => { m.hidden = true; }); });
 
-  async function selectCollection(id) {
-    if ((id !== state.cur || state.view !== 'edit') && !guard()) return;
-    state.view = 'edit'; $('.workroom').hidden = false; $('#tags-view').hidden = true; $('#settings-view').hidden = true;
+  /** Opens a new entry, of this kind if given. False if you chose to stay with unsaved work. */
+  async function selectCollection(id, kindName) {
+    if (state.view === 'edit' ? !guard() : !show('edit')) return false;
     state.cur = id;
     store.set('ws.cur', id);
     history.replaceState(null, '', '#' + id);
@@ -134,7 +139,8 @@
     $('#cab-title').textContent = col().label; $('#cab-about').textContent = col().about;
     $('#btn-new').textContent = `+ New ${col().singular}`;
     await loadList();
-    openNew();
+    openNew(kindName);
+    return true;
   }
 
   async function loadVocab() {
@@ -233,7 +239,7 @@
   }
 
   function openNew(kindName) {
-    // most new Garden entries are sessions, but a session needs a skill to belong to
+    // most new Garden entries are leaves, but a leaf needs a skill to belong to
     const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
     // Explorations carries on with what you wrote last, and starts with a recipe
     const newest = [...state.items].filter(i => !i.error).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
@@ -509,7 +515,7 @@
     sel.value = cur || '';
     const gets = el('small', 'hint');
     const showGets = () => {
-      const s = state.meta.skillInfo[sel.value];
+      const s = f.inherits && state.meta.skillInfo[sel.value];
       const all = s ? [s.domain, ...s.audience.map(a => a + ' audience'), ...s.tags].filter(Boolean) : [];
       gets.textContent = all.length ? 'From this skill: ' + all.join(', ') : '';
     };
@@ -589,7 +595,7 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = mode === 'claude' ? 'Asking Claude…' : 'Thinking…';
     try {
-      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a session already has its skill's tags
+      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its skill's tags
       const values = given.length ? { ...state.values, tags: [...(state.values.tags || []), ...given] } : state.values;
       const r = await api('/api/tags/suggest', json('POST', { mode, field, values, body: state.body }));
       listEl.innerHTML = '';
@@ -716,6 +722,8 @@
       kb.appendChild(fl);
     }
 
+    $('#what-goes').replaceChildren(...(isNew && k.guide ? [guide.tip(k.guide)] : []));
+
     const warn = $('#warnings');
     warn.hidden = !state.warnings.length;
     warn.innerHTML = state.warnings.length ? `<b>Front matter notes</b><ul>${state.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>Editing a field you see here rewrites just that key.` : '';
@@ -819,7 +827,7 @@
     const old = state.values;
     state.kind = name;
     state.values = blankValues(name);
-    for (const key of Object.keys(state.values)) if (key in old && old[key] !== '' && typeof old[key] === typeof state.values[key]) state.values[key] = old[key]; // an empty field keeps the new kind's default
+    for (const key of Object.keys(state.values)) if (key in old && old[key] !== '' && !(key === 'skill' && old[key] === (state.meta.suggestions.skill || [])[0]) && typeof old[key] === typeof state.values[key]) state.values[key] = old[key]; // an empty field keeps the new kind's default
     renderEditor();
   }
 
@@ -961,6 +969,7 @@
       $('#pub-count').textContent = [n ? `${n} ready` : '', p.pending.length ? `${p.pending.length} waiting` : ''].filter(Boolean).join(' · ');
     }
     renderList();
+    if (state.view === 'daily') daily.drawDays();
     if ($('#pub-dialog').open) renderPublish();
   }
 
@@ -976,6 +985,7 @@
     } catch { /* offline: the next look will do */ } finally { looking = false; }
   }
   async function reopen() {
+    if (state.view === 'daily') return daily.changedOutside();
     const slug = state.slug, coll = state.cur; if (!slug || isDirty()) return;
     const d = await api(`/api/c/${coll}/${encodeURIComponent(slug)}`).catch(() => null);
     if (!d || d.mtime === state.mtime || state.slug !== slug || state.cur !== coll || isDirty()) return;
@@ -1108,15 +1118,25 @@
     } catch (e) { toast(e.message, true); }
   }
 
+  // ---------- daily log and guide ----------
+  const daily = DailyLog({
+    api, json, el, esc, toast, today, refreshPublish, refreshGit: () => refreshGit(), publishing: () => state.publish,
+    openSkill: async slug => { if (await selectCollection('chronicles')) await openItem(slug); },
+    addSkill: () => selectCollection('chronicles', 'skill')
+  });
+  async function openDaily() {
+    if (state.view === 'daily') return;
+    if (!show('daily')) return;
+    try { await daily.open(today()); } catch (e) { toast(e.message, true); }
+  }
+  const guide = Guide({ el, esc, start: k => (k.daily ? openDaily() : selectCollection(k.coll, k.kind)) });
+  function openGuide() { if (show('guide')) guide.render($('#gu-body'), state.schema); }
+
   // ---------- tags view ----------
   const TV_NAMES = { tags: 'Tags', tech_stack: 'Tech stack', tools: 'Tools', genre: 'Genre', skills: 'Skills' };
 
   async function openTags() {
-    if (state.view === 'edit' && !guard()) return;
-    state.view = 'tags';
-    $('.workroom').hidden = true; $('#tags-view').hidden = false; $('#settings-view').hidden = true;
-    history.replaceState(null, '', '#tags');
-    renderTabs();
+    if (!show('tags')) return;
     await loadVocab();
     renderTagView();
   }
@@ -1517,11 +1537,7 @@
   }
 
   async function openSettings() {
-    if (state.view === 'edit' && !guard()) return;
-    state.view = 'settings';
-    $('.workroom').hidden = true; $('#tags-view').hidden = true; $('#settings-view').hidden = false;
-    history.replaceState(null, '', '#settings');
-    renderTabs();
+    if (!show('settings')) return;
     await Promise.all([loadSettings(), loadConversions()]);
     renderSettings();
   }
@@ -1778,8 +1794,8 @@
   const rdlg = $('#real-dialog');
   async function showRealSite() {
     if (isDirty()) {
-      if (!confirm('The preview shows saved work. Save this page as a draft first?')) return;
-      await save(); if (isDirty()) return;
+      if (!confirm('The preview shows saved work. Save as a draft first?')) return;
+      await (state.view === 'daily' ? daily.save(false) : save()); if (isDirty()) return;
     }
     const note = $('#real-note'), frame = $('#real-frame'), open = $('#real-open');
     frame.hidden = open.hidden = true; frame.removeAttribute('src');
@@ -1800,7 +1816,7 @@
   pollSite();
 
   window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
-  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('#form').requestSubmit(); } });
+  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.view === 'daily') daily.save(false); else if (state.view === 'edit') $('#form').requestSubmit(); } });
 
   // ---------- boot ----------
   (async function init() {
@@ -1823,6 +1839,8 @@
       refreshGit(); catchUp();
       if (want === 'tags') await openTags();
       if (want === 'settings') await openSettings();
+      if (want === 'daily') await openDaily();
+      if (want === 'guide') openGuide();
     } catch (e) { toast(e.message, true); }
   })();
 })();
