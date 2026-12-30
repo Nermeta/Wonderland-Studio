@@ -1,4 +1,4 @@
-/** The daily log, and the Skill link every section has. No website needed:  node test/daily.js */
+/** The daily log, and the Subject link every section has. No website needed:  node test/daily.js */
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-daily-'));
 const put = (f, s) => { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), s); };
@@ -18,7 +18,7 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server');
   const day = '/api/daily/2026-12-30', file = path.join(tmp, '_data/daily/2026-12-30.json');
 
   let r = await call('/api/daily');
-  assert.deepStrictEqual(r.days, []); assert.deepStrictEqual(Object.keys(r.skills), ['kung-fu'], 'leaves are not skills'); assert.deepStrictEqual(r.skills['kung-fu'].rhythm, ['stances', 'forms']);
+  assert.deepStrictEqual(r.days, []); assert.deepStrictEqual(Object.keys(r.skills), ['kung-fu'], 'leaves are not subjects'); assert.deepStrictEqual(r.skills['kung-fu'].rhythm, ['stances', 'forms']);
 
   // only what was filled in is kept
   r = await call(day, { skills: { 'kung-fu': { did: ['stances', ' stances ', ''], minutes: '40', note: ' Low\n stance ', private: true }, math: { did: [], minutes: '', note: '', private: true } }, mtime: null });
@@ -37,7 +37,7 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server');
   // an emptied day goes away
   assert.strictEqual((await call(day, { skills: {}, force: true })).mtime, null); assert.ok(!fs.existsSync(file));
 
-  // every section can link to a skill, but only leaves and recipes start on the last one used
+  // every section can link to a subject, but only leaves and recipes start on the last one used
   for (const [coll, kind] of [['library', 'default'], ['discoveries', 'default'], ['explorations', 'default'], ['explorations', 'recipe'], ['field-notes', 'default'], ['emblems', 'badge']]) {
     const fd = COLLECTIONS.find(c => c.id === coll).kinds[kind].fields.find(f => f.key === 'skill');
     assert.strictEqual(fd.type, 'ref', coll); assert.strictEqual(!!fd.inherits, kind === 'recipe', coll);
@@ -47,7 +47,7 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server');
   r = await call('/api/c/discoveries', { kind: 'default', values: { title: 'Chan', skill: 'kung-fu' }, body: 'x' }, 'POST');
   assert.match(fs.readFileSync(path.join(tmp, '_deep-dives', r.slug + '.md'), 'utf8'), /^skill: kung-fu$/m);
 
-  // a field note can go in a notebook for any subject in the Garden
+  // a field note can go in a notebook for any domain in the Garden
   const nb = (await call('/api/c/field-notes')).suggestions.platform;
   assert.strictEqual(nb[0], 'Martial Arts'); assert.ok(nb.includes('HackTheBox')); assert.strictEqual(new Set(nb).size, nb.length);
 

@@ -316,7 +316,7 @@ app.get('/api/schema', (req, res) => {
   });
 });
 
-/** Skills in the Garden: what a leaf or recipe takes from its skill, and what the Daily log lists. */
+/** Subjects in the Garden (`skill` in the files): what a leaf or recipe takes from its subject, and what the Daily log lists. */
 function gardenSkills(logs = listDocs(byId('chronicles'))) {
   const out = {};
   for (const i of logs) {
@@ -347,14 +347,14 @@ app.get('/api/c/:coll', wrap(async (req, res) => {
   }
   const skillInfo = gardenSkills(c.id === 'chronicles' ? items : undefined);
   const parentKey = c.id === 'chronicles' ? 'parent' : 'skill';
-  // leaves and recipes are listed under their skill
+  // leaves and recipes are listed under their subject
   const mine = items.filter(i => !i.error && (i.kind === 'session' || i.kind === 'recipe')).sort((x, y) => y.date.localeCompare(x.date));
   const from = mine.map(i => readDoc(c, i.slug).data[parentKey]);
   mine.forEach((i, n) => { if (skillInfo[from[n]]) Object.assign(i, { sub: skillInfo[from[n]].title, status: '' }); });
-  if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the skill you used last
+  if (skillInfo[from[0]]) suggestions[parentKey] = [from[0]]; // a new one starts on the subject you used last
   const skills = Object.keys(skillInfo).sort();
   if (c.id === 'chronicles') suggestions.requires = skills;
-  // a field note's notebook can be any subject in the Garden
+  // a field note's notebook can be any domain in the Garden
   if (c.id === 'field-notes') suggestions.platform = [...new Set([...Object.values(skillInfo).map(s => s.domain).filter(Boolean).sort((a, b) => a.localeCompare(b)), ...suggestions.platform])];
   res.json({
     items,

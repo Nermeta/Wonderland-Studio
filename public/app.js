@@ -80,7 +80,7 @@
       else if (f.type === 'bool') v[f.key] = f.default != null ? f.default : false;
       else if (f.type === 'select') v[f.key] = f.options.includes('in-progress') ? 'in-progress' : f.options[0];
       else if (f.key === 'date' && state.cur !== 'emblems') v[f.key] = today();
-      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the skill you used last
+      else if (f.type === 'ref') v[f.key] = (f.inherits && (state.meta.suggestions[f.key] || [])[0]) || ''; // the subject you used last
       else v[f.key] = f.default != null ? String(f.default) : '';
     }
     return v;
@@ -239,7 +239,7 @@
   }
 
   function openNew(kindName) {
-    // most new Garden entries are leaves, but a leaf needs a skill to belong to
+    // most new Garden entries are leaves, but a leaf needs a subject to belong to
     const usual = state.cur === 'chronicles' && state.meta.skills.length ? 'session' : Object.keys(col().kinds)[0];
     // Explorations carries on with what you wrote last, and starts with a recipe
     const newest = [...state.items].filter(i => !i.error).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
@@ -511,13 +511,13 @@
     const slugs = state.meta.skills.filter(s => s !== state.slug);
     const cur = state.values[f.key];
     const opts = ['', ...slugs, ...(cur && !slugs.includes(cur) ? [cur] : [])];
-    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc((state.meta.skillInfo[o] || {}).title || o) : '— choose a skill —'}</option>`).join('');
+    sel.innerHTML = opts.map(o => `<option value="${esc(o)}">${o ? esc((state.meta.skillInfo[o] || {}).title || o) : '— choose a subject —'}</option>`).join('');
     sel.value = cur || '';
     const gets = el('small', 'hint');
     const showGets = () => {
       const s = f.inherits && state.meta.skillInfo[sel.value];
       const all = s ? [s.domain, ...s.audience.map(a => a + ' audience'), ...s.tags].filter(Boolean) : [];
-      gets.textContent = all.length ? 'From this skill: ' + all.join(', ') : '';
+      gets.textContent = all.length ? 'From this subject: ' + all.join(', ') : '';
     };
     sel.addEventListener('change', () => { state.values[f.key] = sel.value; showGets(); afterChange(f.key); });
     w.append(sel, gets); showGets();
@@ -595,7 +595,7 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = mode === 'claude' ? 'Asking Claude…' : 'Thinking…';
     try {
-      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its skill's tags
+      const given = field === 'tags' ? (state.meta.skillInfo[state.values.parent] || {}).tags || [] : []; // a leaf already has its subject's tags
       const values = given.length ? { ...state.values, tags: [...(state.values.tags || []), ...given] } : state.values;
       const r = await api('/api/tags/suggest', json('POST', { mode, field, values, body: state.body }));
       listEl.innerHTML = '';

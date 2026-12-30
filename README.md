@@ -44,17 +44,17 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Library | `_book-reviews/` | Cover preview (local `assets/images/covers/<isbn>.jpg`, else Open Library by ISBN) and a **Look up ISBN** button that searches Open Library by title and author |
 | Emblems | `_certifications/` | **Certification** (badge art, shape picker with live display-case preview) and **Education** kinds |
 | Discoveries | `_deep-dives/` | |
-| Garden | `_learning-logs/` | **Skill** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a skill) |
+| Garden | `_learning-logs/` | **Subject** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a subject) |
 | Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
-| Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses the skill's domain |
+| Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses its subject's domain |
 
 **Daily log**, **Tags**, **Guide** and **Settings** are separate tabs. The Guide says what to put where, and every new entry has a short **What goes here?**
 
-Every section has an optional **Skill** field. It lists the entry on that skill's page in the Garden, and links back.
+Every section has an optional **Subject** field. It lists the entry on that subject's page in the Garden, and links back. (In the files it is still `skill`.)
 
 ## Daily log
 
-One form a day covers every skill that is in progress: check off what you did, and add minutes or a note if you like. The checkboxes come from the skill's **Daily rhythm** field. Each day is one file in the website's `_data/daily/` folder, with its own draft and ready state, and saving an empty day removes it. The website lists practiced days under **Recent practice** on each skill's page. **Keep this note off the page** hides a note there, but once published it is still in the website's public repository.
+One form a day covers every subject that is in progress: check off what you did, and add minutes or a note if you like. The checkboxes come from the subject's **Daily rhythm** field. Each day is one file in the website's `_data/daily/` folder, with its own draft and ready state, and saving an empty day removes it. The website lists practiced days under **Recent practice** on each subject's page. **Keep this note off the page** hides a note there, but once published it is still in the website's public repository.
 
 Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` and `public` default read from `_config.yml`. The Preview tab renders the entry's front matter and Markdown in the site's look (an approximation; a real Jekyll build is the final word). The **Visible to the AI chat** switch writes `public: false`, which keeps the entry out of `context.json`.
 
@@ -68,7 +68,7 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 ## Templates and starting from an existing entry
 
 - **Start from** (top of every new-entry form) copies another entry's fields and body but not its identity (title, date, ISBN, summary), so a new tutorial can reuse an older one's tags and structure.
-- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (field note, box writeup, tutorial, deep dive, new skill, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
+- **Markdown templates:** the **Templates** menu above the body has built-in skeletons that mirror the headings of your own entries (field note, box writeup, tutorial, deep dive, new subject, leaf, book review, certification notes, checklist, pros and cons, command and output). Pick one to fill an empty body or insert at the cursor. **Save this body as a template** keeps your own, for one collection or all of them, in `templates.json` in the Studio folder (commit it to take it to another computer).
 
 ## Auto-fill and writing
 
@@ -77,8 +77,8 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 - **Summary:** the opening paragraph, to edit.
 - **Topic, category, domain:** the most common value among entries that share your tags, otherwise a value already used that is named in the title or tags.
 - **Platform and difficulty (Field Notes):** from the title (`HTB:`, `THM:`) and the box info table.
-- **Subjects, tools, tags:** your existing values that the entry names, plus any of its tags that are in that vocabulary.
-- **Audience:** the most common one in the collection. **Subject (Garden):** the title without “Study Log”.
+- **Covers, tools, tags:** your existing values that the entry names, plus any of its tags that are in that vocabulary.
+- **Audience:** the most common one in the collection. **Subtitle (Garden):** the title without “Study Log”.
 
 **Auto-fill with Claude** (needs an API key) also fills what rules can't, such as Difficulty and Outcome. Difficulty and Outcome must be one of the field's allowed options. It sends the entry's title, tags and body to the Claude API.
 
