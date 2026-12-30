@@ -765,3 +765,13 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .jn-tools { display: flex; gap: 1.2rem; } .jn-tools .linkish { min-height: 32px; }
 .jn-foot { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 .jn-main .pill { display: inline-block; }
+
+/* ---------- the journal's map ---------- */
+#mp-map { height: min(58vh, 30rem); min-height: 18rem; border: 1px solid var(--line); border-radius: 8px; background: #1b2233; z-index: 0; }
+.mp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .8rem 0; } .mp-bar .btn { min-height: 46px; }
+.mp-pin { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 700 17px/1 var(--body); box-shadow: 0 2px 6px rgba(0, 0, 0, .5); background: #b3245f; }
+.mp-pin.favorite { background: #8a5a00; } .mp-pin.learned { background: #0b6e62; } .mp-pin.want { background: #3b52b4; } .mp-pin.on { outline: 4px solid rgba(0, 0, 0, .45); }
+button.mp-pin { cursor: pointer; }
+.mp-form { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; } .mp-form h3 { margin-top: 0; } .mp-form .field { margin-bottom: .8rem; }
+.journal .leaflet-popup-content-wrapper, .journal .leaflet-popup-tip { background: #141a2b; color: var(--text); } .journal .leaflet-popup-content { font: 400 .95rem/1.5 var(--body); min-width: 11rem; } .journal .leaflet-popup-content p { margin: .3rem 0; }
+.journal .leaflet-popup-content a.linkish { color: var(--teal); } .jn-tools a.linkish { display: inline-flex; align-items: center; }

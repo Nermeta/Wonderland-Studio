@@ -501,6 +501,9 @@ app.delete('/api/journal/trips/:id', wrap(async (req, res) => res.json(Journal.r
 app.post('/api/journal/notes', wrap(async (req, res) => res.json(Journal.addNote(req.body || {}))));
 app.put('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.editNote(req.params.id, req.body || {}))));
 app.delete('/api/journal/notes/:id', wrap(async (req, res) => res.json(Journal.removeNote(req.params.id))));
+app.post('/api/journal/pins', wrap(async (req, res) => res.json(Journal.addPin(req.body || {}))));
+app.put('/api/journal/pins/:id', wrap(async (req, res) => res.json(Journal.editPin(req.params.id, req.body || {}))));
+app.delete('/api/journal/pins/:id', wrap(async (req, res) => res.json(Journal.removePin(req.params.id))));
 
 // ---------- site-wide values (title, URLs, chat worker) ----------
 app.get('/api/site-config', wrap(async (req, res) => { needRepo(); res.json(SiteConfig.read(REPO)); }));

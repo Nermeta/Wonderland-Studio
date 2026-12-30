@@ -11,7 +11,7 @@ const Guide = ({ el, esc, start }) => {
   const JOURNAL = {
     label: 'Journal', where: 'Journal',
     guide: {
-      when: 'I’m away, and I want to jot something down', put: 'Private notes on a trip: what you’re looking for, what you found, what surprised you. They’re never published. When you’re home, turn them into a journey.',
+      when: 'I’m away, and I want to jot something down', put: 'Private notes on a trip: what you’re looking for, what you found, what surprised you. They’re never published. When you’re home, turn them into a journey. Its map holds private pins for memories and favorite places.',
       not: [['What you practiced', 'Daily log'], ['The finished story of the trip', 'Journey']], example: 'The teacher corrected my footwork, not my hands'
     }
   };

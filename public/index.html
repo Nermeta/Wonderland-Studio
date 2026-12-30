@@ -148,14 +148,32 @@
 
   <section id="journal-view" class="tags-view" hidden>
     <div class="tv-panel journal">
-      <div class="tv-head"><h2>Journal</h2><button id="jn-new" class="btn" type="button">New trip</button></div>
-      <p class="small muted">Private notes for while you’re away. They stay in the Studio and are never published.</p>
+      <div class="tv-head"><h2>Journal</h2><div class="seg"><button id="jn-tab-notes" type="button">Notes</button><button id="jn-tab-map" type="button">Map</button></div></div>
+      <p class="small muted">Only for you. Your notes and pins stay in the Studio and are never published.</p>
+      <div id="jn-side-map" hidden>
+        <div class="mp-bar"><button id="mp-here" class="btn btn-primary" type="button">Pin where I am</button><span class="small muted">or tap the map</span></div>
+        <div id="mp-map" role="region" aria-label="Map of your pins"></div>
+        <p id="mp-note" class="small muted" hidden>The map pictures aren’t loading. You can still pin where you are.</p>
+        <div id="mp-form" class="mp-form" hidden>
+          <h3 id="mp-form-title"></h3>
+          <label class="field"><span>Name</span><input id="mp-name" type="text" maxlength="100" placeholder="The noodle place by the gate"></label>
+          <div id="mp-kinds" class="jn-kinds" role="group" aria-label="What kind of pin"></div>
+          <label class="field"><span>Note</span><textarea id="mp-text" rows="3" maxlength="10000" placeholder="Why this place?"></textarea></label>
+          <label class="field"><span>Trip</span><select id="mp-trip"></select></label>
+          <p class="small muted">To move the pin, drag it or tap somewhere else.</p>
+          <div class="share-row"><button id="mp-save" class="btn btn-primary" type="button">Save pin</button><button id="mp-cancel" class="btn" type="button">Cancel</button></div>
+        </div>
+        <div id="mp-show" class="jn-kinds" role="group" aria-label="Which pins to show"></div>
+        <ul id="mp-list" class="jn-day"></ul>
+      </div>
+      <div id="jn-side-notes">
       <div id="jn-none"><p>Name a trip to start writing. When you’re home, your notes become the first draft of a journey.</p><button id="jn-start" class="btn btn-primary" type="button">Start a trip</button></div>
       <div id="jn-pick" class="jn-pick" hidden>
         <select id="jn-trip" aria-label="Trip"></select>
         <button id="jn-rename" class="linkish small" type="button">Rename</button>
         <button id="jn-done" class="linkish small" type="button">I’m home</button>
         <button id="jn-remove" class="linkish small" type="button">Remove</button>
+        <button id="jn-new" class="linkish small" type="button">New trip</button>
       </div>
       <div id="jn-write" hidden>
         <div id="jn-kinds" class="jn-kinds" role="group" aria-label="What kind of note"></div>
@@ -166,6 +184,7 @@
       <div id="jn-foot" class="jn-foot" hidden>
         <p class="small muted">Checked notes are copied into a new journey, sorted under its headings, without their dates.</p>
         <button id="jn-compile" class="btn" type="button"></button>
+      </div>
       </div>
     </div>
   </section>
@@ -285,6 +304,7 @@
   <script src="amounts.js"></script>
   <script src="recipe.js"></script>
   <script src="daily.js"></script>
+  <script src="map.js"></script>
   <script src="journal.js"></script>
   <script src="guide.js"></script>
   <script src="app.js"></script>
