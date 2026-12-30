@@ -88,8 +88,8 @@ const Journal = ({ api, json, el, esc, toast, store, compile }) => {
     actions: {
       find: (q, near) => api('/api/journal/find-place', json('POST', { q, near })),
       /** True once the pin is safe: in the Studio, or waiting here for a signal. */
-      async save({ id, at, kind: k, name, note, lat, lng, trip: t }) {
-        const pin = { kind: k, name, note, lat, lng, trip: t };
+      async save({ id, at, kind: k, name, note, lat, lng, trip: t, date }) {
+        const pin = { kind: k, name, note, lat, lng, trip: t, date };
         if (id) { try { await change('/pins/' + id, 'PUT', pin); } catch (e) { toast(e.message, true); return false; } draw(); return true; }
         const q = { pin: true, id: newId(), at: now(), ...pin }; queue.push(q); keepQueue(); draw();
         send().then(() => toast(queue.some(x => x.id === q.id) ? 'Kept on this device. It sends when you have a signal.' : 'Pinned.'));
