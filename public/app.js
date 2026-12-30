@@ -1555,6 +1555,33 @@
     find.addEventListener('input', draw); draw(); std.append(find, table, el('p', 'hint', 'Weights are from the USDA’s FoodData Central. Brands and how full you pack a cup make a difference, so a kitchen scale beats any chart.')); g.append(std);
   }
 
+  let updating = null; // the version being replaced, while an update runs
+  function updateSettings(g) {
+    const note = el('p', 'hint', 'Checking for a newer version…'), b = el('button', 'btn btn-primary', 'Update Studio'); b.type = 'button'; b.hidden = true; g.append(note, b);
+    const shown = () => note.isConnected;
+    const watch = async (started = Date.now()) => {
+      b.hidden = true; note.textContent = 'Updating. This takes a few minutes, and you can keep working. Save before you reload.';
+      while (updating !== null) {
+        await new Promise(r => setTimeout(r, 10000));
+        let u; try { u = await api('/api/update'); } catch { continue; } // it can be out of reach for a moment while it restarts
+        if (u.version !== updating) {
+          updating = null; toast('The Studio is updated.');
+          note.textContent = 'Updated. Reload to use the new version.'; b.textContent = 'Reload'; b.hidden = false; b.onclick = () => location.reload();
+          if (!shown()) { const n = $('#banner'); n.hidden = false; n.textContent = 'The Studio is updated. Save your work, then reload this page.'; }
+        } else if (u.state === 'failed' || (u.state === 'idle' && Date.now() - started > 120e3)) { updating = null; paint({ ...u, state: 'failed' }); toast('The update didn’t finish.', true); }
+      }
+    };
+    const paint = u => {
+      b.hidden = !u.ready || !u.available || u.state === 'running'; b.disabled = false; b.textContent = u.state === 'failed' ? 'Try again' : 'Update Studio';
+      note.textContent = u.note || (!u.available ? 'You have the newest version.' : u.state === 'failed' ? 'The last update didn’t finish, so you still have the version from before. Nothing was lost.' : 'A newer version is ready.');
+      b.onclick = async () => {
+        b.disabled = true;
+        try { const r = await api('/api/update', json('POST', {})); updating = r.version; watch(); } catch (e) { b.disabled = false; toast(e.message, true); }
+      };
+    };
+    api('/api/update').then(u => { if (u.state === 'running' && u.available) { const on = updating !== null; updating = u.version; if (on) note.textContent = 'Updating. This takes a few minutes.'; else watch(); } else paint(u); }).catch(e => { note.textContent = e.message; });
+  }
+
   async function openSettings() {
     if (!show('settings')) return;
     await Promise.all([loadSettings(), loadConversions()]);
@@ -1624,6 +1651,8 @@
     ptb.appendChild(ptsv);
     row(g3, 'Preview port', ptb, 'Where “Preview” serves the site. Applies the next time you start it.');
 
+
+    if (s.info.hosted) updateSettings(group('Update Studio', 'Puts the newest version of the Studio online. Your drafts, journal and settings stay as they are.'));
 
     // GitHub token (online only: on your own computer git uses your own sign-in)
     if (s.info.hosted) {

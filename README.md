@@ -72,6 +72,8 @@ Forms come from per-collection schemas (`lib/schemas.js`) and show the `layout` 
 
 The website's repository is public, so the journal is kept beside the Studio's settings (`journal.json`, git-ignored; online, your private bucket) and never in the site folder. **Make a journey** copies the notes you leave checked into a new entry in **Journeys**, under matching headings and without their dates. Until you press **I'm home**, publishing reminds you that pages can show today's date.
 
+**Map**, in the same tab, is for private pins: memories, favorite places, where you learned something, where you want to go. Press **Pin where I am**, tap the map, or type an address, a place name or coordinates. Pins are kept in the same private file and are never copied into a journey. The map pictures and search come from OpenStreetMap, which can see which area you look at, what you search for and your Studio's address, but not your pins. Coordinates you type are read in the browser and never looked up.
+
 A journey shows only a region, season and year. The website's Journeys section stays hidden until one is published. Leaves, field notes and the rest get an optional **Journey** field once there is a journey to choose.
 
 ## Templates and starting from an existing entry
@@ -165,7 +167,9 @@ bash cloud/deploy.sh YOUR_PROJECT_ID
 
 It shows a link that opens GitHub's token page already filled in, asks for the token (hidden as you paste) and prints the address when done. `bash cloud/deploy.sh --new-token` replaces the GitHub token.
 
-**To update:** `bash ~/Wonderland-Studio/cloud/update.sh`. It gets the newest code and puts it online, reusing your project, name, email and token.
+**To update:** press **Settings → Update Studio**. It needs `bash ~/Wonderland-Studio/cloud/update.sh` run once first, and again whenever the Studio says an update changes the Google setup. Both put the newest `studio-online` online and keep your settings.
+
+The button starts a Cloud Run job (`studio-update`) with its own account. The Studio may start that job and see how it went, and nothing more. The job always installs `studio-online` from GitHub, so whoever can change that branch can change your Studio: protect your GitHub account with 2FA.
 
 **When the token expires:** the Studio warns you two weeks ahead. Go to **Settings → GitHub**, press **Make a token on GitHub**, choose the website repository, and paste the result. It is tested before it replaces the old one.
 
@@ -178,7 +182,7 @@ How it works:
 - **Preview** builds the real website from what is saved, drafts included, and shows it inside the Studio. Only you can open it. If you change the website's Gemfile, run `cloud/deploy.sh` again.
 - **Differences:** no **Quit**. It sleeps when unused, so the first page can take a few seconds.
 - **Cost:** light use by one person should fit Google's free allowances, but Google does not stop at the free limit. Set a budget alert (Billing → Budgets & alerts) to be told if anything is charged.
-- **Remove it:** delete the project, or the `wonderland-studio` service, the `PROJECT_ID-wonderland-studio` bucket and the `studio-github-token` secret. Revoke the GitHub token too.
+- **Remove it:** delete the project, or the `wonderland-studio` service, the `studio-update` job, the `studio-updater` account, the `PROJECT_ID-wonderland-studio` bucket and the `studio-github-token` secret. Revoke the GitHub token too.
 
 ## Safety
 

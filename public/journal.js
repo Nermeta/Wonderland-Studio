@@ -2,21 +2,21 @@
    been sent stay in this browser until the Studio has them. app.js hands it what it needs. */
 const Journal = ({ api, json, el, esc, toast, store, compile }) => {
   const $ = s => document.querySelector(s);
-  const QUEUE = 'ws.journal.queue', DRAFT = 'ws.journal.draft', TRIP = 'ws.journal.trip', SEEN = 'ws.journal.trips';
+  const QUEUE = 'ws.journal.queue', DRAFT = 'ws.journal.draft', TRIP = 'ws.journal.trip', SIDE = 'ws.journal.side', SEEN = 'ws.journal.trips';
   const parse = (k, or) => { try { return JSON.parse(store.get(k)) || or; } catch { return or; } };
-  let trips = parse(SEEN, []), notes = [], kinds = [], queue = parse(QUEUE, []), trip = store.get(TRIP) || '', kind = 'found', loaded = false, sending = false, leftOut = new Set();
+  let trips = parse(SEEN, []), notes = [], pins = [], kinds = [], queue = parse(QUEUE, []), trip = store.get(TRIP) || '', kind = 'found', loaded = false, sending = false, leftOut = new Set();
 
   const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
   const now = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }; // where you are, not UTC
   const button = (text, cls, fn) => { const b = el('button', cls, esc(text)); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
   const current = () => trips.find(t => t.id === trip);
-  const mine = () => [...notes, ...queue.filter(q => !notes.some(n => n.id === q.id))].filter(n => n.trip === trip).sort((a, b) => a.at.localeCompare(b.at));
+  const mine = () => [...notes, ...queue.filter(q => !q.pin && !notes.some(n => n.id === q.id))].filter(n => n.trip === trip).sort((a, b) => a.at.localeCompare(b.at));
   const keepQueue = () => store.set(QUEUE, JSON.stringify(queue));
   const day = at => new Date(at.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
   const FALLBACK = [['looking', 'Looking for'], ['found', 'Found out'], ['surprise', 'Surprised me'], ['question', 'Still wondering']].map(([id, label]) => ({ id, label }));
 
   function take(j) {
-    trips = j.trips; notes = j.notes; if (j.kinds) kinds = j.kinds; loaded = true;
+    trips = j.trips; notes = j.notes; pins = j.pins; if (j.kinds) kinds = j.kinds; loaded = true;
     store.set(SEEN, JSON.stringify(trips));
     if (!current()) pick((trips.filter(t => !t.done).pop() || trips[trips.length - 1] || { id: '' }).id);
   }
@@ -30,7 +30,7 @@ const Journal = ({ api, json, el, esc, toast, store, compile }) => {
     sending = true;
     try {
       for (const q of [...queue]) {
-        try { const { why, ...note } = q; await change('/notes', 'POST', note); queue = queue.filter(x => x.id !== q.id); keepQueue(); }
+        try { const { why, pin, ...item } = q; await change(pin ? '/pins' : '/notes', 'POST', item); queue = queue.filter(x => x.id !== q.id); keepQueue(); }
         catch (e) {
           if (e.status !== 400 && e.status !== 404) break; // no signal or signed out: later ones would fail too
           q.why = e.message; keepQueue();
@@ -42,7 +42,7 @@ const Journal = ({ api, json, el, esc, toast, store, compile }) => {
   async function open() {
     draw(); $('#jn-text').value = store.get(DRAFT) || '';
     try { take(await api('/api/journal')); } catch (e) { if (!trips.length) toast(e.message, true); }
-    draw(); send();
+    draw(); side(store.get(SIDE) === 'map' ? 'map' : 'notes'); send();
   }
 
   function add() {
@@ -82,12 +82,37 @@ const Journal = ({ api, json, el, esc, toast, store, compile }) => {
     root.replaceChildren(...(kinds.length ? kinds : FALLBACK).map(k => { const b = button(k.label, 'jn-kind', () => go(k.id)); b.setAttribute('aria-pressed', String(k.id === on)); return b; }));
   }
 
+  // ---------- the map ----------
+  const map = PinMap({
+    el, esc, toast, store, button,
+    actions: {
+      find: (q, near) => api('/api/journal/find-place', json('POST', { q, near })),
+      /** True once the pin is safe: in the Studio, or waiting here for a signal. */
+      async save({ id, at, kind: k, name, note, lat, lng, trip: t }) {
+        const pin = { kind: k, name, note, lat, lng, trip: t };
+        if (id) { try { await change('/pins/' + id, 'PUT', pin); } catch (e) { toast(e.message, true); return false; } draw(); return true; }
+        const q = { pin: true, id: newId(), at: now(), ...pin }; queue.push(q); keepQueue(); draw();
+        send().then(() => toast(queue.some(x => x.id === q.id) ? 'Kept on this device. It sends when you have a signal.' : 'Pinned.'));
+        return true;
+      },
+      remove(p) { if (p.waiting) { queue = queue.filter(q => q.id !== p.id); keepQueue(); draw(); } else attempt(() => change('/pins/' + p.id, 'DELETE')); }
+    }
+  });
+  function side(name) {
+    store.set(SIDE, name); $('#jn-side-notes').hidden = name === 'map'; $('#jn-side-map').hidden = name !== 'map';
+    for (const [id, n] of [['#jn-tab-notes', 'notes'], ['#jn-tab-map', 'map']]) { $(id).classList.toggle('on', n === name); $(id).setAttribute('aria-pressed', String(n === name)); }
+    if (name === 'map') map.open();
+  }
+  $('#jn-tab-notes').addEventListener('click', () => side('notes'));
+  $('#jn-tab-map').addEventListener('click', () => side('map'));
+
   function drawFoot() {
     const n = mine().filter(x => !leftOut.has(x.id)).length, b = $('#jn-compile');
     b.textContent = n ? `Make a journey from ${n} note${n === 1 ? '' : 's'}` : 'Choose at least one note'; b.disabled = !n || !loaded;
   }
   function draw() {
     const t = current(), sel = $('#jn-trip'), all = mine();
+    map.set([...pins, ...queue.filter(q => q.pin && !pins.some(p => p.id === q.id)).map(q => ({ ...q, waiting: true }))], trips, t && !t.done ? t.id : '');
     sel.innerHTML = trips.map(x => `<option value="${esc(x.id)}">${esc(x.name)}${x.done ? ' (home)' : ''}</option>`).join(''); sel.value = trip;
     $('#jn-pick').hidden = !t; $('#jn-write').hidden = !t; $('#jn-none').hidden = !!t; $('#jn-foot').hidden = !all.length;
     if (!t) return;

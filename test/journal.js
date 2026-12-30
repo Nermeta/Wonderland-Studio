@@ -24,6 +24,12 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server'), f
   r = await call('PUT', 'journal/trips/' + trip, { done: true }); assert.strictEqual(r.trips[0].done, true);
   assert.strictEqual((await call('DELETE', 'journal/trips/' + trip)).status, 400, 'a trip with notes stays');
 
+  // pins
+  const pin = { id: 'pin-00001', at: note.at, kind: 'favorite', name: 'Noodles', note: '', lat: 34.5, lng: -112.9, trip };
+  await call('POST', 'journal/pins', pin); r = await call('POST', 'journal/pins', pin); assert.deepStrictEqual(r.pins, [pin], 'sent twice, kept once');
+  for (const bad of [{ lat: 91 }, { lng: '5' }, { lat: null }, { kind: 'x' }, { name: ' ' }]) assert.strictEqual((await call('POST', 'journal/pins', { ...pin, id: 'pin-00002', ...bad })).status, 400, JSON.stringify(bad));
+  r = await call('PUT', 'journal/pins/pin-00001', { name: 'Best noodles' }); assert.deepStrictEqual(r.pins, [{ ...pin, name: 'Best noodles' }]);
+
   // nothing private reaches the website's folder
   assert.deepStrictEqual(fs.readdirSync(site), ['_config.yml']); assert.ok(fs.readFileSync(file, 'utf8').includes('Quiet'));
 
@@ -40,6 +46,8 @@ const { COLLECTIONS } = require('../lib/schemas'), app = require('../server'), f
   assert.strictEqual((await call('POST', 'journal/trips', { id: 'trip-0002', name: 'B' })).status, 500); assert.strictEqual(fs.readFileSync(file, 'utf8'), good.slice(0, 40));
   fs.writeFileSync(file, good);
   await call('DELETE', 'journal/notes/note-0001'); r = await call('DELETE', 'journal/trips/' + trip); assert.deepStrictEqual([r.trips, r.notes], [[], []]);
+  assert.strictEqual(r.pins[0].trip, '', 'its pins stay'); r = await call('DELETE', 'journal/pins/pin-00001'); assert.deepStrictEqual(r.pins, []);
+  fs.writeFileSync(file, '{"trips":[],"notes":[]}'); assert.deepStrictEqual((await call('GET', 'journal')).pins, [], 'a journal from before the map still opens');
 
   // journeys, and choosing one elsewhere
   assert.deepStrictEqual((await call('GET', 'c/field-notes')).journeys, []);
