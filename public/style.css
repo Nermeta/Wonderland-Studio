@@ -689,6 +689,27 @@ dialog.real[open] { display: flex; flex-direction: column; gap: .7rem; width: ca
 .rf-row.folded { grid-template-columns: minmax(0, 1fr); } .rf-bar { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 44px; padding: .5rem .8rem; border: 1px solid var(--deep); border-left-width: 6px; border-radius: 8px; background: var(--box); color: var(--text); font: 400 .9rem var(--body); text-align: left; cursor: pointer; } .rf-bar:hover, .rf-bar:focus-visible { border-color: var(--lit); }
 .rf-bar b { flex: none; max-width: 55%; overflow-wrap: anywhere; } .rf-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6de; } .rf-foldall { display: flex; justify-content: flex-end; margin: -.2rem 0 .5rem; } .rf-label > .rf-fold { align-self: flex-start; color: #fff; }
 
+.focus-btn[hidden] { display: none; } @media (max-width: 700px) { .panes { flex-wrap: wrap; } .pane-tab { padding-inline: .6rem; } }
+/* rating a combination, and the quick view: all of them, or one in a picker like the website's */
+.rf-stars { display: flex; align-items: center; } .rf-stars button { width: 2.4rem; height: 2.75rem; padding: 0; border: 0; border-radius: 4px; background: none; color: #ffd27a; font-size: 1.45rem; line-height: 1; cursor: pointer; } .rf-stars button:hover { background: rgba(255, 210, 122, .14); }
+.rf-said { margin-left: .5rem; min-width: 4.6rem; font-size: .85rem; color: #cfc6de; } .rf-now .rf-other { grid-column: 1 / -1; } .rf-now > .hint { grid-column: 1 / -1; margin: 0; } .rf-q [hidden] { display: none; }
+.rf-qlist { list-style: none; margin: 1rem 0 0; padding: 0; } .rf-qlist li { display: flex; align-items: center; gap: .5rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--box); margin-bottom: .5rem; padding-right: .75rem; } .rf-qlist li:hover { border-color: var(--lit); }
+.rf-qopen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; padding: .7rem .9rem; border: 0; background: none; color: var(--text); font: 400 .88rem/1.4 var(--body); text-align: left; cursor: pointer; } .rf-qopen b { font-size: 1.02rem; color: var(--lit); } .rf-qopen span { color: #cfc6de; }
+.rf-qback { min-height: 2.75rem; }
+.rf-pick { display: grid; grid-template-columns: 13rem minmax(0, 1fr); border: 1px solid var(--edge); border-radius: 12px; background: #120f19; margin-bottom: 1rem; }
+.rf-menu { position: relative; display: flex; flex-direction: column; gap: 2px; padding: .5rem; border-right: 1px solid var(--edge); }
+.rf-menu button { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: .35rem .7rem; border: 0; border-radius: 8px; background: none; color: var(--text); font: 400 .92rem/1.35 var(--body); text-align: left; cursor: pointer; } .rf-menu button:hover { background: #221a2d; }
+.rf-menu b { font-weight: 600; } .rf-menu span { font-size: .84rem; color: #b3a8c6; } .rf-menu .has span { color: var(--lit); } .rf-menu [aria-current] { background: var(--deep) !important; } .rf-menu [aria-current] :is(b, span) { color: #fff; }
+.rf-panel { padding: .9rem; min-width: 0; min-height: 17rem; } .rf-ptop { display: flex; align-items: center; gap: .4rem; margin-bottom: .8rem; } .rf-ptop > div { flex: 1; min-width: 0; } .rf-ptop b { display: block; font-size: 1.15rem; color: var(--lit); } .rf-ptop span { font-size: .88rem; color: #cfc6de; }
+.rf-turn { flex: none; width: 2.75rem; height: 2.75rem; border: 1px solid var(--edge); border-radius: 50%; background: var(--box); color: var(--text); font-size: 1.4rem; line-height: 1; cursor: pointer; } .rf-turn:hover:enabled { border-color: var(--lit); } .rf-turn:disabled { opacity: .35; cursor: default; }
+.rf-q .rf-table .do { padding: .5rem .7rem; color: #fff; font-weight: 600; text-align: center; }
+@media (max-width: 700px) {
+  .rf-qlist li { flex-direction: column; align-items: flex-start; gap: 0; padding: 0 0 .4rem; } .rf-qlist .rf-stars { padding-left: .5rem; } .rf-qlist .rf-qopen { width: 100%; }
+  .rf-pick { grid-template-columns: minmax(0, 1fr); } .rf-menu { flex-direction: row; gap: .4rem; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--edge); scrollbar-width: none; } .rf-menu button { flex: none; min-height: 44px; padding: 0 .9rem; border: 1px solid var(--edge); border-radius: 99px; } .rf-menu span { display: none; } .rf-menu .has b::after { content: ' ✓'; }
+  .rf-q .rf-tiles { grid-template-columns: minmax(0, 1fr); gap: .35rem; } .rf-q .rf-tile.pick { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; padding: .4rem .8rem; }
+  .rf-q .rf-table table { border-spacing: 3px; } .rf-q .rf-table td { padding: .45rem .5rem; } .rf-q .rf-table .do { width: 1px; vertical-align: middle; } .rf-q .rf-table .do span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 11rem; line-height: 1.25; }
+}
+
 /* ---------- daily log ---------- */
 .dl-top .field { margin: 0; display: flex; align-items: center; gap: .6rem; }
 .dl-top .field span { margin: 0; }

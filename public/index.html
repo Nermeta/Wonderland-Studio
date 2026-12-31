@@ -65,11 +65,14 @@
         <div id="warnings" class="notice warn" hidden></div>
 
         <div class="panes" id="pane-tabs" role="tablist">
-          <button type="button" class="pane-tab on" data-pane="edit">Edit</button>
+          <button type="button" class="pane-tab" data-pane="quick" id="tab-quick" hidden>Combinations</button>
+          <button type="button" class="pane-tab on" data-pane="edit" id="tab-edit">Edit</button>
           <button type="button" class="pane-tab" data-pane="preview" id="tab-preview">Preview</button>
           <span class="layout-note" id="layout-note"></span>
           <button type="button" id="btn-focus" class="focus-btn" aria-pressed="false" title="Hide the fields above and write in the Markdown box (Ctrl/Cmd+Shift+F)">⤢ Writing focus</button>
         </div>
+
+        <div id="pane-quick" class="rf" hidden></div>
 
         <div id="pane-edit">
           <div id="af" class="af">

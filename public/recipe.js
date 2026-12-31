@@ -149,7 +149,7 @@
     }
 
     const combos = (blocks.combinations || []).map(l => {
-      const i = l.indexOf(':'), c = { name: (i < 0 ? l : l.slice(0, i)).trim(), picks: [], extra: [] };
+      const i = l.indexOf(':'), said = (i < 0 ? l : l.slice(0, i)).trim(), r = said.match(/^(.*?)\s*\(([1-5])\/5\)$/), c = { name: r ? r[1] : said, rating: r ? +r[2] : 0, picks: [], extra: [] }; // "Mint chip (4/5)"
       for (const item of i < 0 ? [] : l.slice(i + 1).split(',').map(s => s.trim()).filter(Boolean)) {
         const hit = find(rows, item); if (hit) c.picks.push(hit); else c.extra.push(item);
       }
@@ -210,7 +210,7 @@
     block('choices', choices);
     block('combinations', m.combos.filter(c => line(c.name)).map(c => {
       const picks = m.rows.flatMap(r => r.opts.flatMap(o => { const p = c.picks.find(x => x.opt === o); return p ? [(ownAmount(r) && line(p.amt) ? line(p.amt) + ' ' : '') + line(o.name)] : []; }));
-      return `${line(c.name)}: ${[...picks, ...c.extra.map(line)].filter(Boolean).join(', ')}`.trim();
+      return `${line(c.name)}${c.rating ? ` (${c.rating}/5)` : ''}: ${[...picks, ...c.extra.map(line)].filter(Boolean).join(', ')}`.trim();
     }));
     const steps = m.before.map(line).filter(Boolean).map(l => l.replace(/^- /, ''));
     const put = (s, pad) => {
@@ -356,11 +356,11 @@
       .map(e => { const own = e.cloneNode(true); own.querySelectorAll('ul, ol').forEach(x => x.remove()); const t = own.textContent.replace(/\s+/g, ' ').trim(); return t && (e.tagName === 'LI' ? '- ' : '') + t; }).filter(Boolean).join('\n');
   }
 
-  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights; `folds` is a Set of what is folded up. */
-  api.form = function form(host, body, onChange, scale, folds = new Set()) {
-    let m = sorted(parse(body)), combo = null, begun = !!String(body || '').trim();
+  /** Fills `host` with an editor for the recipe in `body`; calls onChange(newBody) after each edit. `scale` looks up and keeps weights; `folds` is a Set of what is folded up. `quick` shows only the combinations: rate them, change them, add one. */
+  api.form = function form(host, body, onChange, scale, folds = new Set(), quick = false) {
+    let m = sorted(parse(body)), combo = null, part = 0, begun = !!String(body || '').trim();
     const warn = el('ul', 'rf-warn'), tableAt = el('div', 'rf-table'), remindAt = el('div', 'rf-remind');
-    const after = () => { const n = check(m); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); paintReminders(); clearTimeout(weighing); weighing = setTimeout(paintWeights, 700); };
+    const after = () => { const n = check(m).filter(t => !quick || (combo && t.startsWith(`${combo.name}: `))); warn.replaceChildren(...n.map(t => el('li', '', t))); warn.hidden = !n.length || !begun; paintTable(); paintReminders(); clearTimeout(weighing); weighing = setTimeout(paintWeights, 700); };
     // ----- weights nobody has given yet: looked up by themselves, used only once you say so -----
     let weighing, shut = false; const weightsAt = el('details', 'rf-weights'), looked = new Map(), lines = new Map(), skipped = new Set();
     weightsAt.hidden = true; weightsAt.addEventListener('toggle', () => { shut = !weightsAt.open; });
@@ -520,7 +520,7 @@
           if (!on) combo.picks.push({ row: r, opt: o });
           redraw(); const again = host.querySelectorAll('.rf-tile.pick')[at]; if (again) again.focus();
         });
-        const at = m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' || folded(x) ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
+        const at = quick ? r.opts.filter(y => y.name.trim()).indexOf(o) : m.rows.slice(0, i).reduce((t, x) => t + (x.rule === 'always' || folded(x) ? 0 : x.opts.filter(y => y.name.trim()).length), 0) + r.opts.filter(y => y.name.trim()).indexOf(o);
         b.setAttribute('aria-pressed', !!on); const g = given(o, combo.picks); b.append(el('b', '', o.name), el('span', '', g.by ? `${g.info}, with ${low(g.by)}` : o.info));
         if (!on || !ownAmount(r)) return b;
         const both = el('div', 'rf-both'), amt = input(on.amt || '', r.rule === 'share' ? 'an even share' : 'as written, or like 2 tbsp', v => { on.amt = v; }, /,/g, 'rf-amt'); amt.setAttribute('aria-label', `How much ${o.name}`); both.append(b, amt); return both;
@@ -598,6 +598,55 @@
       row.append(lab, right); return row;
     }
 
+    /** Extras need a step to go into: the last one, unless told otherwise. */
+    const placeExtras = c => { if (!c.extra.length || !m.steps.length || m.steps.some(x => x.in.some(y => isSlot(y, ANY)))) return false; m.steps[m.steps.length - 1].in.push({ text: `{${ANY}}` }); changed(); return true; };
+    /** Five stars to tap. The one it has already takes the rating away. */
+    function starsOf(c) {
+      const box = el('div', 'rf-stars'), said = el('span', 'rf-said'); box.setAttribute('role', 'group');
+      const all = [1, 2, 3, 4, 5].map(n => btn('', '', () => { c.rating = c.rating === n ? 0 : n; show(); changed(); }));
+      const show = () => {
+        box.setAttribute('aria-label', `Rating of ${c.name || 'this combination'}`); said.textContent = c.rating ? `${c.rating}/5` : 'Not rated';
+        all.forEach((b, i) => { b.textContent = i < c.rating ? '★' : '☆'; b.setAttribute('aria-pressed', c.rating === i + 1); b.title = c.rating === i + 1 ? 'Take the rating away' : `${i + 1} out of 5`; b.setAttribute('aria-label', `${i + 1} out of 5`); });
+      };
+      show(); box.append(...all, said); return box;
+    }
+
+    // ----- the quick view: every combination with its stars, or one of them in a picker like the website's -----
+    function drawQuick() {
+      const s = el('section', 'rf-q');
+      if (!combo) {
+        const free = () => { let n = 'New combination', k = 1; while (m.combos.some(c => low(c.name) === low(n))) n = `New combination ${++k}`; return n; };
+        const add = btn('+ New combination', 'btn btn-primary', () => { combo = { name: free(), rating: 0, picks: [], extra: [] }; m.combos.push(combo); part = 0; draw(); const n = host.querySelector('.rf-combo'); n.focus(); n.select(); });
+        const list = el('ul', 'rf-qlist');
+        m.combos.forEach((c, i) => {
+          const li = el('li'), open = btn('', 'rf-qopen', () => { combo = c; part = 0; draw(); host.querySelector('.rf-qback').focus({ preventScroll: true }); host.scrollIntoView({ block: 'nearest' }); });
+          open.append(el('b', '', c.name || 'No name yet'), el('span', '', [...m.rows.flatMap(r => r.opts.filter(o => c.picks.some(p => p.opt === o)).map(o => o.name)), ...c.extra].join(', ') || 'Nothing picked yet')); open.dataset.at = i;
+          li.append(open, starsOf(c)); list.append(li);
+        });
+        s.append(add, m.combos.length ? list : el('p', 'hint', 'No combinations yet. Add the first one you want to try.')); return host.replaceChildren(s);
+      }
+      const c = combo, was = m.combos.indexOf(c), rows = m.rows.filter(r => r.rule !== 'always' && r.name.trim() && r.opts.some(o => o.name.trim()));
+      const leave = () => { if (!c.picks.length && !c.extra.length && !c.rating) { m.combos.splice(was, 1); changed(); } combo = null; draw(); const f = host.querySelector(`[data-at="${was}"]`) || host.querySelector('button'); f.focus(); };
+      const head = el('div', 'rf-card rf-now'), unnamed = el('p', 'hint', 'Give it a name, or it won’t be saved.'); unnamed.hidden = !!c.name.trim();
+      const name = input(c.name, 'Name it, like Mint chip', v => { c.name = v; unnamed.hidden = !!v.trim(); }, /:/g, 'rf-combo');
+      const other = input(c.extra.join(', '), 'Anything not in a box, like sprinkles', v => { c.extra = v.split(',').map(x => x.trim()).filter(Boolean); }, null, 'rf-other'); other.addEventListener('change', () => placeExtras(c));
+      head.append(name, starsOf(c), unnamed, other); s.append(btn('← All combinations', 'linkish rf-qback', leave), head);
+      if (rows.length) {
+        part = Math.min(part, rows.length - 1); const r = rows[part], box = el('div', 'rf-pick'), menu = el('nav', 'rf-menu'), panel = el('div', 'rf-panel' + (r.optional ? ' optional' : '')), top = el('div', 'rf-ptop'), tiles = el('div', 'rf-tiles');
+        const go = (k, sel) => { part = k; draw(); const f = host.querySelector(sel); if (f) f.focus({ preventScroll: true }); }; menu.setAttribute('aria-label', 'Parts of the recipe');
+        rows.forEach((q, k) => {
+          const on = c.picks.filter(p => p.row === q).map(p => p.opt.name).join(', '), b = btn('', on ? 'has' : '', () => go(k, '.rf-menu [aria-current]')); if (k === part) b.setAttribute('aria-current', 'true');
+          b.append(el('b', '', q.name), el('span', '', on || (q.optional ? 'Optional' : LABEL[q.rule]))); menu.append(b);
+        });
+        const title = el('div'); title.append(el('b', '', r.name), el('span', '', [LABEL[r.rule] + (r.optional ? ', optional' : ''), r.info].filter(Boolean).join(' · ')));
+        const back = btn('‹', 'rf-turn', () => go(part - 1, '.rf-turn:not(:disabled)'), 'Previous part'), next = btn('›', 'rf-turn rf-next', () => go(part + 1, part + 1 < rows.length - 1 ? '.rf-next' : '.rf-turn:not(:disabled)'), 'Next part'); back.disabled = !part; next.disabled = part === rows.length - 1;
+        top.append(title, back, next); r.opts.filter(o => o.name.trim()).forEach(o => tiles.append(tile(r, m.rows.indexOf(r), o))); panel.append(top, tiles); box.append(menu, panel); s.append(box);
+      }
+      const foot = el('div', 'rf-foot'); foot.append(btn('Done', 'btn-mini', leave), btn('Delete this combination', 'linkish', () => { if (!confirm(`Delete “${c.name || 'this combination'}”?`)) return; m.combos.splice(m.combos.indexOf(c), 1); combo = null; redraw(); }));
+      s.append(warn, tableAt, foot); host.replaceChildren(s); after();
+      const on = s.querySelector('.rf-menu [aria-current]'), menu = on && on.parentElement; if (menu) menu.scrollLeft = on.offsetLeft - (menu.clientWidth - on.offsetWidth) / 2; // on a phone the menu is a strip
+    }
+
     function drawChart() {
       const s = section('1', 'Your boxes', combo ? 'Tap the boxes that go in this combination. Skip a row to decide when you cook.' : 'Type straight into the chart. Press Enter to go to the amount, then to a new box. Boxes sort themselves from A to Z when you move on. Something to melt, toast or soak first? Press its ⚑ and you’ll be reminded at the steps. “If…” is only for exceptions, like less purée with custard. Nothing to choose in this recipe? Skip to the steps.');
       if (m.rows.some(r => r.opts.some(o => o.name.trim()))) {
@@ -605,18 +654,16 @@
         const pill = (text, on, fn, cls = '') => { const b = btn(text, 'rf-pill ' + cls, fn); b.setAttribute('aria-pressed', on); bar.append(b); };
         pill('Edit the boxes', !combo, () => { combo = null; draw(); });
         m.combos.forEach(c => pill(c.name || 'New combination', combo === c, () => { combo = c; draw(); }));
-        pill('+ New combination', false, () => { combo = { name: '', picks: [], extra: [] }; m.combos.push(combo); redraw('.rf-combo'); }, 'new'); s.append(bar);
+        pill('+ New combination', false, () => { combo = { name: '', rating: 0, picks: [], extra: [] }; m.combos.push(combo); redraw('.rf-combo'); }, 'new'); s.append(bar);
       }
       if (combo) {
         const c = combo, card = el('div', 'rf-card rf-now');
         const name = input(c.name, 'Name it, like Mint chip', v => { c.name = v; const p = s.querySelector('.rf-pill[aria-pressed=true]'); if (p) p.textContent = v || 'New combination'; }, /:/g, 'rf-combo');
         const other = input(c.extra.join(', '), 'Anything not in a box, like mint, chocolate chips', v => { c.extra = v.split(',').map(x => x.trim()).filter(Boolean); }, null, 'rf-other');
-        other.addEventListener('change', () => { // extras need a step to go into: the last one, unless told otherwise
-          if (c.extra.length && m.steps.length && !m.steps.some(x => x.in.some(y => isSlot(y, ANY)))) { m.steps[m.steps.length - 1].in.push({ text: `{${ANY}}` }); changed(); settle(drawSteps); }
-        });
+        other.addEventListener('change', () => { if (placeExtras(c)) settle(drawSteps); });
         const done = el('div', 'rf-foot');
         done.append(btn('Done', 'btn-mini', () => { combo = null; if (!c.name.trim() && !c.picks.length && !c.extra.length) m.combos.splice(m.combos.indexOf(c), 1); redraw(); }), btn('Delete this combination', 'linkish', () => { m.combos.splice(m.combos.indexOf(c), 1); combo = null; redraw(); }));
-        card.append(name, other, done); s.append(card);
+        card.append(name, starsOf(c), other, done); s.append(card);
       }
       if (!combo) { const l = el('label', 'rf-makes', 'Makes'); l.append(input(m.makes || '', '2 servings, 12 cookies…', v => { m.makes = v; }, null, 'rf-yield'), el('span', 'hint', 'Every amount stays in proportion by itself.')); s.append(l); }
       const all = m.rows.filter(r => r.name.trim());
@@ -724,7 +771,8 @@
       const walk = (n, r, until) => {
         let y = r; for (const c of n.in) { walk(c, y, n.d); y += c.n; }
         const td = el('td', n.in.length ? 'do' : n.slot ? 'slot' : n.empty ? 'none' : '');
-        if (n.in.length) td.append(btn(`${n.at + 1}. ${n.text}`, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
+        if (n.in.length && quick) td.append(el('span', '', n.text)); // no steps to go to here
+        else if (n.in.length) td.append(btn(`${n.at + 1}. ${n.text}`, '', () => { const f = host.querySelector(`[data-step="${n.at}"] .rf-do`); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } }, `Go to step ${n.at + 1}`)); else td.textContent = n.text;
         if (n.only) { td.classList.add('only'); td.append(el('small', '', `only ${n.only}`)); }
         put(r, td, n.n, 1); if (until - n.d > 1) put(r, el('td', 'gap'), n.n, until - n.d - 1);
       };
@@ -768,7 +816,7 @@
 
     function draw() {
       if (!begun) return host.replaceChildren(drawStart());
-      tidy(lift(m));
+      tidy(lift(m)); if (quick) return drawQuick();
       const notes = section('3', 'Notes', 'Tips, storage, where the idea came from. Leave it empty if there is nothing to add.');
       const nt = el('textarea', 'rf-notes'); nt.rows = 4; nt.value = m.notes; nt.setAttribute('aria-label', 'Notes'); nt.addEventListener('input', () => { m.notes = nt.value; changed(); });
       notes.append(nt); host.replaceChildren(drawChart(), drawSteps(), notes); after();

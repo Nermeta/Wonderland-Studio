@@ -782,7 +782,10 @@
     $('#layout-note').textContent = state.cur === 'emblems'
       ? 'no page · shown on the Emblems display case'
       : [d.layout ? `layout: ${state.kind === 'recipe' ? 'recipe' : d.layout}` : '', `public by default: ${d.public != null ? d.public : true}`].filter(Boolean).join(' · ');
-    setPane('edit');
+    // a recipe opens on its combinations; saving keeps you where you were
+    const quick = hasQuick(), same = state.slug && state.slug === state.paneOf; state.paneOf = state.slug;
+    $('#tab-quick').hidden = !quick; $('#tab-edit').textContent = state.kind === 'recipe' ? 'Recipe settings' : 'Edit';
+    setPane(quick && !(same && state.lastPane === 'edit') ? 'quick' : 'edit');
     refreshChrome();
   }
 
@@ -800,6 +803,8 @@
     $('#f-body').value = state.body;
     if (!asText) Recipe.form(form, state.body, text => { state.body = text; refreshChrome(); }, weightHelp(), foldsOf(state.slug));
   }
+  /** A recipe with boxes to pick from has a quick view for its combinations. */
+  const hasQuick = () => state.kind === 'recipe' && !!state.slug && Recipe.parse(state.body).rows.some(r => r.rule !== 'always' && r.opts.length > 0);
   /** What is folded up in a recipe, remembered on this device. */
   function foldsOf(slug) {
     const key = 'ws.folds.' + (slug || 'new'), set = new Set(); try { for (const k of JSON.parse(store.get(key) || '[]')) set.add(k); } catch { /* start with everything open */ }
@@ -853,8 +858,11 @@
 
   // ---------- preview ----------
   function setPane(p) {
-    state.pane = p;
+    if (p === 'quick') Recipe.form($('#pane-quick'), state.body, text => { state.body = text; refreshChrome(); }, null, undefined, true);
+    else if (p === 'edit' && state.pane === 'quick') renderRecipe(false); // with what the quick view changed
+    state.pane = p; if (p !== 'preview') state.lastPane = p;
     document.querySelectorAll('.pane-tab').forEach(b => b.classList.toggle('on', b.dataset.pane === p));
+    $('#pane-quick').hidden = p !== 'quick'; $('#btn-focus').hidden = p === 'quick'; if (p !== 'quick') $('#pane-quick').replaceChildren();
     $('#pane-edit').hidden = p !== 'edit';
     $('#pane-preview').hidden = p !== 'preview';
     if (p === 'preview') { recipeParts = null; refreshPreview(); } // the website may have changed since
@@ -924,6 +932,7 @@
     const missing = visibleFields().filter(f => f.required && (f.type === 'list' ? !state.values[f.key].length : !String(state.values[f.key] ?? '').trim()));
     document.querySelectorAll('.field.bad').forEach(x => x.classList.remove('bad'));
     if (missing.length) {
+      if (state.pane !== 'edit') setPane('edit');
       missing.forEach(f => { const w = document.querySelector(`[data-key="${f.key}"]`); if (w) w.classList.add('bad'); });
       const w = document.querySelector(`[data-key="${missing[0].key}"]`);
       const focusEl = w && w.querySelector('input,select,textarea,button'); if (focusEl) focusEl.focus();
@@ -944,7 +953,7 @@
       } else {
         r = await api(`/api/c/${state.cur}`, json('POST', { kind: state.kind, values: state.values, body: state.body, slug: state.newSlug || undefined }));
       }
-      const wasNew = !state.slug;
+      const wasNew = !state.slug; if (wasNew) state.paneOf = r.slug;
       let marked = null;
       await loadList();
       const d = await api(`/api/c/${state.cur}/${encodeURIComponent(r.slug)}`);
