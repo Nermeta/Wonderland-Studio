@@ -45,7 +45,7 @@ The **Content** menu in the header (it shows the collection you're in) lists eve
 | Emblems | `_certifications/` | **Certification** (badge art, shape picker with live display-case preview) and **Education** kinds |
 | Discoveries | `_deep-dives/` | |
 | Garden | `_learning-logs/` | **Subject** and **Leaf** kinds (a leaf is something you learned or thought about, and belongs to a subject) |
-| Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and have a form for their boxes, combinations and steps |
+| Explorations | `_tutorials/` | New files get the `YYYY-MM-DD-` prefix the existing ones use. Recipes don't, and open on their combinations, to rate them or add one; the form for boxes and steps is under Recipe settings |
 | Journeys | `_journeys/` | Trips you took to learn something. Hidden on the website until you publish one |
 | Field Notes | `_writeups/` | One specific thing you took on, in any subject, and how it went. Grouped into notebooks; a blank **Notebook** uses its subject's domain |
 
